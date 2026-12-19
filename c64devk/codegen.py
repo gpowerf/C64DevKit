@@ -4,7 +4,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .config import get_output_src_dir, get_output_build_dir
-from .spec_parser import _parse_int, note_to_sid_freq
+from .spec_parser import (
+    _parse_int, note_to_sid_freq,
+    SCREEN_SPRITE_ORIGIN_X, SCREEN_SPRITE_ORIGIN_Y,
+)
 
 if TYPE_CHECKING:
     from .spec_parser import ProjectSpec, Action
@@ -25,6 +28,22 @@ def _compute_init_addr(code_start: int) -> int:
     base = code_start + 8
     target = base + len(str(base))
     return target
+
+
+def _is_screen_space(spec: "ProjectSpec") -> bool:
+    return getattr(spec.screen, "coordinate_space", "screen") != "vic"
+
+
+def _sprite_origin(spec: "ProjectSpec") -> tuple[int, int]:
+    if _is_screen_space(spec):
+        return SCREEN_SPRITE_ORIGIN_X, SCREEN_SPRITE_ORIGIN_Y
+    return 0, 0
+
+
+def _sprite_ranges(spec: "ProjectSpec") -> tuple[int, int, int, int]:
+    if _is_screen_space(spec):
+        return 0, 319, 0, 199
+    return 0, 511, 0, 255
 
 
 def generate_assembly(spec: "ProjectSpec") -> str:
@@ -73,6 +92,12 @@ def _emit_header(spec: "ProjectSpec", lines: list[str]) -> None:
         nxt += 1
     lines.append(f";; Sprite indices {used} in use by DSL, next free: {nxt}")
     lines.append(f"NEXT_FREE_SPRITE = {nxt}")
+    space = getattr(spec.screen, "coordinate_space", "screen")
+    if space == "vic":
+        lines.append(";; Sprite coordinates: raw VIC-II registers (0..511 X, 0..255 Y)")
+    else:
+        lines.append(";; Sprite coordinates: 320x200 screen pixels (0..319 X, 0..199 Y)")
+        lines.append(f";; VIC-II sprite registers add origin +{SCREEN_SPRITE_ORIGIN_X}, +{SCREEN_SPRITE_ORIGIN_Y}")
     lines.append("")
 
 
@@ -238,33 +263,50 @@ def _emit_main_loop(spec: "ProjectSpec", lines: list[str]) -> None:
     lines.append("")
 
 
-def _emit_sprite_init(spec: "ProjectSpec", lines: list[str]) -> None:
+def _emit_sprite_init_common(spec: "ProjectSpec", lines: list[str]) -> None:
     if not spec.sprites:
         lines.append("init_sprites:")
         lines.append("\trts")
         lines.append("")
         return
 
+    screen = _is_screen_space(spec)
+    ox, oy = _sprite_origin(spec)
     lines.append("init_sprites:")
     for s in spec.sprites:
         ix_lo = 0xD000 + s.index * 2
         ix_hi = 0xD001 + s.index * 2
+        vx = s.x + ox
+        vy = s.y + oy
+        bit = 1 << s.index
+        clr = (~bit) & 0xFF
         lines.append(f"\t;; Sprite {s.index}: {s.name}")
-        lines.append(f"\tlda #<{s.x}")
+        lines.append(f"\tlda #<{vx & 0xFF}")
         lines.append(f"\tsta ${ix_lo:04X}")
-        lines.append(f"\tlda #<{s.y}")
+        lines.append(f"\tlda #<{vy & 0xFF}")
         lines.append(f"\tsta ${ix_hi:04X}")
         lines.append(f"\tlda #${s.color:02X}")
         lines.append(f"\tsta ${0xD027 + s.index:04X}")
 
-        if s.x > 255:
-            lines.append(f"\tlda $d010")
-            lines.append(f"\tora #${1 << s.index:02X}")
-            lines.append(f"\tsta $d010")
+        if screen:
+            lines.append("\tlda $d010")
+            if vx > 255:
+                lines.append(f"\tora #${bit:02X}")
+            else:
+                lines.append(f"\tand #${clr:02X}")
+            lines.append("\tsta $d010")
+        elif vx > 255:
+            lines.append("\tlda $d010")
+            lines.append(f"\tora #${bit:02X}")
+            lines.append("\tsta $d010")
 
     lines.append("\t+c64_sprite_enable_all")
     lines.append("\trts")
     lines.append("")
+
+
+def _emit_sprite_init(spec: "ProjectSpec", lines: list[str]) -> None:
+    _emit_sprite_init_common(spec, lines)
 
 
 def _emit_joystick_read(lines: list[str]) -> None:
@@ -288,25 +330,9 @@ def _emit_sprite_update(spec: "ProjectSpec", lines: list[str]) -> None:
 
     lines.append("update_sprites:")
     first = spec.sprites[0]
-    is_x = first.index * 2
     lines.append(f"\t;; Update {first.name} from joystick")
     lines.append("")
-    lines.append("\t+c64_joy_check JOY_UP, .skip_up")
-    lines.append(f"\tdec $d0{is_x+1:02X}")
-    lines.append(".skip_up:")
-    lines.append("")
-    lines.append("\t+c64_joy_check JOY_DOWN, .skip_down")
-    lines.append(f"\tinc $d0{is_x+1:02X}")
-    lines.append(".skip_down:")
-    lines.append("")
-    lines.append("\t+c64_joy_check JOY_LEFT, .skip_left")
-    lines.append(f"\tdec $d0{is_x:02X}")
-    lines.append(".skip_left:")
-    lines.append("")
-    lines.append("\t+c64_joy_check JOY_RIGHT, .skip_right")
-    lines.append(f"\tinc $d0{is_x:02X}")
-    lines.append(".skip_right:")
-    lines.append("")
+    _emit_move_sprite(spec, first.index, lines, _behavior_action_counter())
     lines.append("\trts")
     lines.append("")
 
@@ -580,25 +606,85 @@ def _emit_action_joystick(spec: "ProjectSpec", action: "Action", lines: list[str
         lines.append("\tsta joystick_state")
 
 
+def _emit_move_sprite(spec: "ProjectSpec", idx: int, lines: list[str], cnt: list[int]) -> None:
+    """Emit joystick movement for one sprite with bounds and MSB handling."""
+    ix_lo = 0xD000 + idx * 2
+    ix_hi = 0xD001 + idx * 2
+    bit = 1 << idx
+    clr = (~bit) & 0xFF
+    ox, oy = _sprite_origin(spec)
+    min_x, max_x, min_y, max_y = _sprite_ranges(spec)
+    min_x_raw = min_x + ox
+    max_x_raw = max_x + ox
+    min_y_raw = min_y + oy
+    max_y_raw = max_y + oy
+
+    # Up
+    skip = _next_beh_label(cnt, f"s{idx}u")
+    lines.append(f"\t+c64_joy_check JOY_UP, {skip}")
+    lines.append(f"\tlda ${ix_hi:04X}")
+    lines.append(f"\tcmp #${min_y_raw:02X}")
+    lines.append(f"\tbcc {skip}")
+    lines.append(f"\tbeq {skip}")
+    lines.append(f"\tdec ${ix_hi:04X}")
+    lines.append(f"{skip}:")
+
+    # Down
+    skip = _next_beh_label(cnt, f"s{idx}d")
+    lines.append(f"\t+c64_joy_check JOY_DOWN, {skip}")
+    lines.append(f"\tlda ${ix_hi:04X}")
+    lines.append(f"\tcmp #${max_y_raw:02X}")
+    lines.append(f"\tbcs {skip}")
+    lines.append(f"\tinc ${ix_hi:04X}")
+    lines.append(f"{skip}:")
+
+    # Left
+    skip = _next_beh_label(cnt, f"s{idx}l")
+    can_dec = _next_beh_label(cnt, f"s{idx}ld")
+    dec_lbl = _next_beh_label(cnt, f"s{idx}lx")
+    lines.append(f"\t+c64_joy_check JOY_LEFT, {skip}")
+    lines.append("\tlda $d010")
+    lines.append(f"\tand #${bit:02X}")
+    lines.append(f"\tbne {can_dec}")
+    lines.append(f"\tlda ${ix_lo:04X}")
+    lines.append(f"\tcmp #${min_x_raw:02X}")
+    lines.append(f"\tbcc {skip}")
+    lines.append(f"\tbeq {skip}")
+    lines.append(f"{can_dec}:")
+    lines.append(f"\tlda ${ix_lo:04X}")
+    lines.append(f"\tbne {dec_lbl}")
+    lines.append("\tlda $d010")
+    lines.append(f"\tand #${clr:02X}")
+    lines.append("\tsta $d010")
+    lines.append(f"{dec_lbl}:")
+    lines.append(f"\tdec ${ix_lo:04X}")
+    lines.append(f"{skip}:")
+
+    # Right
+    skip = _next_beh_label(cnt, f"s{idx}r")
+    can_inc = _next_beh_label(cnt, f"s{idx}ri")
+    lines.append(f"\t+c64_joy_check JOY_RIGHT, {skip}")
+    lines.append("\tlda $d010")
+    lines.append(f"\tand #${bit:02X}")
+    lines.append(f"\tbeq {can_inc}")
+    lines.append(f"\tlda ${ix_lo:04X}")
+    lines.append(f"\tcmp #${max_x_raw & 0xFF:02X}")
+    lines.append(f"\tbcs {skip}")
+    lines.append(f"{can_inc}:")
+    lines.append(f"\tinc ${ix_lo:04X}")
+    lines.append(f"\tbne {skip}")
+    lines.append("\tlda $d010")
+    lines.append(f"\tora #${bit:02X}")
+    lines.append("\tsta $d010")
+    lines.append(f"{skip}:")
+
+
 def _emit_action_update_sprite(spec: "ProjectSpec", action: "Action", lines: list[str], cnt: list[int]) -> None:
     sprite_name = action.params.get("sprite", "")
     idx = _sprite_index_for(spec, sprite_name)
     if idx < 0:
         return
-
-    ix_lo = 0xD000 + idx * 2
-    ix_hi = 0xD001 + idx * 2
-
-    directions = [
-        ("JOY_UP", f"dec ${ix_hi:04X}", _next_beh_label(cnt, f"s{idx}u")),
-        ("JOY_DOWN", f"inc ${ix_hi:04X}", _next_beh_label(cnt, f"s{idx}d")),
-        ("JOY_LEFT", f"dec ${ix_lo:04X}", _next_beh_label(cnt, f"s{idx}l")),
-        ("JOY_RIGHT", f"inc ${ix_lo:04X}", _next_beh_label(cnt, f"s{idx}r")),
-    ]
-    for joy_dir, op, skip in directions:
-        lines.append(f"\t+c64_joy_check {joy_dir}, {skip}")
-        lines.append(f"\t{op}")
-        lines.append(f"{skip}:")
+    _emit_move_sprite(spec, idx, lines, cnt)
 
 
 def _emit_action_set_sprite_pos(spec: "ProjectSpec", action: "Action", lines: list[str], cnt: list[int]) -> None:
@@ -611,6 +697,10 @@ def _emit_action_set_sprite_pos(spec: "ProjectSpec", action: "Action", lines: li
     y = action.params.get("y", 120)
     ix_lo = 0xD000 + idx * 2
     ix_hi = 0xD001 + idx * 2
+    screen = _is_screen_space(spec)
+    ox, oy = _sprite_origin(spec)
+    bit = 1 << idx
+    clr = (~bit) & 0xFF
 
     x_var = _is_variable_ref(x)
     y_var = _is_variable_ref(y)
@@ -618,29 +708,47 @@ def _emit_action_set_sprite_pos(spec: "ProjectSpec", action: "Action", lines: li
     if not x_var:
         if isinstance(x, str):
             x = _parse_int(x)
-        lines.append(f"\tlda #<{x}")
+        vx = x + ox
+        lines.append(f"\tlda #<{vx & 0xFF}")
+        lines.append(f"\tsta ${ix_lo:04X}")
+        lines.append("\tlda $d010")
+        if vx > 255:
+            lines.append(f"\tora #${bit:02X}")
+        else:
+            lines.append(f"\tand #${clr:02X}")
+        lines.append("\tsta $d010")
     else:
-        lines.append(f"\tlda {x}")
-    lines.append(f"\tsta ${ix_lo:04X}")
+        if screen:
+            msb_done = _next_beh_label(cnt, "msb")
+            lines.append(f"\tlda {x}")
+            lines.append("\tclc")
+            lines.append(f"\tadc #${SCREEN_SPRITE_ORIGIN_X:02X}")
+            lines.append(f"\tsta ${ix_lo:04X}")
+            lines.append("\tlda $d010")
+            lines.append(f"\tand #${clr:02X}")
+            lines.append(f"\tbcc {msb_done}")
+            lines.append(f"\tora #${bit:02X}")
+            lines.append(f"{msb_done}:")
+            lines.append("\tsta $d010")
+        else:
+            lines.append(f"\tlda {x}")
+            lines.append(f"\tsta ${ix_lo:04X}")
 
     if not y_var:
         if isinstance(y, str):
             y = _parse_int(y)
-        lines.append(f"\tlda #<{y}")
+        vy = y + oy
+        lines.append(f"\tlda #<{vy & 0xFF}")
+        lines.append(f"\tsta ${ix_hi:04X}")
     else:
-        lines.append(f"\tlda {y}")
-    lines.append(f"\tsta ${ix_hi:04X}")
-
-    # MSB handling — only for literals (variables manage MSB externally)
-    if not x_var:
-        if x > 255:
-            lines.append(f"\tlda $d010")
-            lines.append(f"\tora #${1 << idx:02X}")
-            lines.append(f"\tsta $d010")
+        if screen:
+            lines.append(f"\tlda {y}")
+            lines.append("\tclc")
+            lines.append(f"\tadc #${SCREEN_SPRITE_ORIGIN_Y:02X}")
+            lines.append(f"\tsta ${ix_hi:04X}")
         else:
-            lines.append(f"\tlda $d010")
-            lines.append(f"\tand #${(~(1 << idx)) & 0xFF:02X}")
-            lines.append(f"\tsta $d010")
+            lines.append(f"\tlda {y}")
+            lines.append(f"\tsta ${ix_hi:04X}")
 
 
 def _emit_action_inc_score(spec: "ProjectSpec", action: "Action", lines: list[str], cnt: list[int]) -> None:
@@ -840,30 +948,7 @@ def _emit_action_disable_sprite(spec: "ProjectSpec", action: "Action", lines: li
 
 def _emit_sprite_init_behavior(spec: "ProjectSpec", lines: list[str]) -> None:
     """Emit sprite init when behaviors exist."""
-    if not spec.sprites:
-        lines.append("init_sprites:")
-        lines.append("\trts")
-        lines.append("")
-        return
-
-    lines.append("init_sprites:")
-    for s in spec.sprites:
-        ix_lo = 0xD000 + s.index * 2
-        ix_hi = 0xD001 + s.index * 2
-        lines.append(f"\t;; Sprite {s.index}: {s.name}")
-        lines.append(f"\tlda #<{s.x}")
-        lines.append(f"\tsta ${ix_lo:04X}")
-        lines.append(f"\tlda #<{s.y}")
-        lines.append(f"\tsta ${ix_hi:04X}")
-        lines.append(f"\tlda #${s.color:02X}")
-        lines.append(f"\tsta ${0xD027 + s.index:04X}")
-        if s.x > 255:
-            lines.append(f"\tlda $d010")
-            lines.append(f"\tora #${1 << s.index:02X}")
-            lines.append(f"\tsta $d010")
-    lines.append("\t+c64_sprite_enable_all")
-    lines.append("\trts")
-    lines.append("")
+    _emit_sprite_init_common(spec, lines)
 
 
 def _emit_behavior_update_sprites(spec: "ProjectSpec", lines: list[str]) -> None:

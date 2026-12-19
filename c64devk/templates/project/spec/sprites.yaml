@@ -1,4 +1,6 @@
-# Sprite definitions
+# Sprite definitions — coordinates are 320x200 screen pixels by default
+# (X 0-319, Y 0-199). Set screen.coordinate_space: vic in c64devk.yaml
+# to use raw VIC-II register coordinates (X 0-511, Y 0-255).
 sprites:
   - name: player
     index: 0

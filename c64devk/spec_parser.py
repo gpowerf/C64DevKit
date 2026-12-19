@@ -5,6 +5,13 @@ from pathlib import Path
 import yaml
 
 
+# VIC-II sprite registers have their origin in the border; the visible
+# 40x25 character display (320x200 px) starts at sprite coordinate (24, 50).
+SCREEN_SPRITE_ORIGIN_X = 24
+SCREEN_SPRITE_ORIGIN_Y = 50
+COORDINATE_SPACES = ("screen", "vic")
+
+
 @dataclass
 class MemoryLayout:
     code_start: int = 0x0801
@@ -36,6 +43,9 @@ class ScreenConfig:
     background_color: int = 0
     border_color: int = 0
     multicolor: bool = False
+    # "screen" = 320x200 screen pixels (default; codegen adds the VIC-II
+    # display-window origin +24,+50). "vic" = raw VIC-II sprite registers.
+    coordinate_space: str = "screen"
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "ScreenConfig":
@@ -48,6 +58,7 @@ class ScreenConfig:
             background_color=_parse_int(d.get("background_color", "0")),
             border_color=_parse_int(d.get("border_color", "0")),
             multicolor=d.get("multicolor", False),
+            coordinate_space=str(d.get("coordinate_space", "screen")).strip().lower(),
         )
 
 

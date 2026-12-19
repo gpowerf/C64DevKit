@@ -86,6 +86,7 @@ screen:
   screen_ram: 0x0400         # Screen RAM address (defaults to memory.screen_ram)
   background_color: 0        # Background color index (0-15)
   border_color: 0            # Border color index (0-15)
+  coordinate_space: screen   # "screen" (320x200 px, default) | "vic" (raw VIC registers)
 
 basic: true                  # Include BASIC SYS header (set false for cartridge targets)
 
@@ -96,6 +97,13 @@ routines:
 ```
 
 **Value formats**: All numeric values accept decimal (10), hex (0x10, $10), or binary (%00010000).
+
+**Coordinate space**: `screen.coordinate_space` defaults to `screen`: sprite
+`x`/`y` are 320×200 screen pixels (`x` 0–319, `y` 0–199). Codegen converts to
+VIC-II registers by adding `+24` to X and `+50` to Y and maintains the 9-bit
+X MSB in `$D010`. Set `coordinate_space: vic` to use raw VIC-II sprite
+coordinates (`x` 0–511, `y` 0–255) with no offset — required when routines
+access `$D000–$D00F` directly.
 
 **Memory alignment rules**:
 - `sprite_data` MUST be divisible by 64 (e.g., $2000, $2040, $2080, ...)
@@ -112,6 +120,8 @@ charset: 0x3800                 # Character set location in memory
 screen_ram: 0x0400              # Screen RAM location
 background_color: 0             # 0-15 (black to light gray)
 border_color: 0                 # 0-15
+# coordinate_space is configured in c64devk.yaml under screen:
+# screen (default, 320x200 px) | vic (raw VIC-II registers)
 ```
 
 All values in `game.yaml` are overridden by `c64devk.yaml` if present.
@@ -122,8 +132,8 @@ All values in `game.yaml` are overridden by `c64devk.yaml` if present.
 sprites:
   - name: player                # Human-readable identifier
     index: 0                    # VIC-II sprite number (0-7)
-    x: 160                      # Initial X position (0-511; MSB via $D010)
-    y: 120                      # Initial Y position (0-255)
+    x: 160                      # Initial X position (screen space 0-319 by default)
+    y: 120                      # Initial Y position (screen space 0-199 by default)
     color: 7                    # Sprite color (0-15)
     multicolor: false           # Enable multicolor sprite mode
     multicolor_1: 0             # Shared multicolor 1 (if multicolor: true)
@@ -139,7 +149,13 @@ sprites:
 
 For multicolor sprites, each pixel is 2 bits (pairs of bits), giving effectively 12x21 resolution. Pixel values: 00 = transparent, 01 = multicolor 1, 10 = sprite color, 11 = multicolor 2.
 
-**X position > 255**: The high bit of X position is stored in register $D010 (one bit per sprite). The codegen handles this automatically.
+**Coordinate spaces**: In the default `screen` space the visible 320×200
+display starts at VIC-II sprite coordinate `(24, 50)` (the hardware origin
+is in the border), so X in `0–319` is written as `X+24` and Y in `0–199` as
+`Y+50`; the 9-bit X MSB goes to `$D010`. Text row `r`, column `c` starts at
+screen pixel `(c*8, r*8)`. In `vic` space values go straight to the VIC-II
+registers (`X 0–511`, `Y 0–255`). Live `sprite_x`/`sprite_y` test assertions
+report values in the same space as the spec.
 
 ### `spec/behaviors.yaml` — Behavior Definitions
 
@@ -187,7 +203,10 @@ Sets `joystick_state` byte. Done automatically before behaviors_update if any be
 ```yaml
 - update_sprite: player    # sprite name (references sprites.yaml)
 ```
-Generates UP/DOWN/LEFT/RIGHT checks and increments/decrements the sprite's VIC-II position registers directly.
+Generates UP/DOWN/LEFT/RIGHT checks, clamps to the configured bounds
+(0–319 × 0–199 in screen space), and updates the 9-bit X MSB in `$D010` when
+crossing 255/256. Movement operates on the VIC-II position registers using
+the configured coordinate space.
 
 **`set_sprite_pos`** — absolute sprite positioning
 ```yaml
@@ -203,7 +222,13 @@ Generates UP/DOWN/LEFT/RIGHT checks and increments/decrements the sprite's VIC-I
     x: ast_warn_x
     y: ast_warn_y
 ```
-Sets the sprite to an absolute position. When `x`/`y` are numeric, generates `lda #<value`. When they're strings starting with a letter, generates `lda label` (absolute read from that address). Numeric values get automatic MSB ($D010) handling; variable references do not (manage MSB externally).
+Sets the sprite to an absolute position in the configured coordinate space.
+Numeric `x`/`y` are converted at build time (screen offset +24/+50, with
+automatic 9-bit MSB handling in `$D010`). Variable references (labels
+starting with a letter) are read as 8-bit positions at runtime; in screen
+space their values are offset with carry into `$D010` (so X 0–255 works,
+but values needing a separate high byte must be handled in routines). In
+`vic` space variable references are written raw without MSB handling.
 
 **`inc_score`** — modify 16-bit score
 ```yaml
@@ -324,7 +349,22 @@ Enable/disable all 8 sprites by writing to $D015.
 ```
 +c64_sprite_set 0, 160, 120
 ```
-Set sprite position. Parameters: sprite index (0-7), X position (0-255), Y position (0-255). Note: this only sets the low byte of X; the MSB of X ($D010) must be handled separately.
+Set sprite position in **screen pixels** (default 320×200 space). Parameters:
+sprite index (0–7), X (0–319), Y (0–199). The macro adds the VIC-II display
+origin (+24, +50) and updates the X MSB bit in `$D010`. Arguments must be
+compile-time constants/expressions.
+
+```
++c64_sprite_set_vic 0, 160, 120
+```
+Raw VIC-II register variant: no origin offset or MSB handling.
+
+Hardware constants available after including `macros/c64devk.acme`:
+```
+SPRITE_ORIGIN_X = 24
+SPRITE_ORIGIN_Y = 50
+SPRITE_Y_HIDDEN = 255
+```
 
 ```
 +c64_sprite_set_color 0, 7
@@ -1024,7 +1064,7 @@ test report
 
 7. **Variable placement is fixed**: `frame_ready`, `joystick_state`, `joystick_prev`, and `random` are placed at $0C00 via `* = $0C00`. Additional code in `init:` does not affect their addresses.
 
-8. **X position limited to 255 outside behavior DSL**: The non-behavior `update_sprites:` routine uses `inc $d000`/`dec $d000` for X movement, which doesn't handle the $D010 MSB correctly. The behavior DSL's `set_sprite_pos` and `update_sprite` handle MSB correctly.
+8. **Variable `set_sprite_pos` is 8-bit**: Numeric positions handle full screen X (0–319) and MSB correctly, but a variable reference in `set_sprite_pos` reads a single byte; screen X values above 255 need routine-side 16-bit handling. `update_sprite` does handle the full 9-bit X range.
 
 ---
 
@@ -1068,21 +1108,25 @@ Run `c64devk build && c64devk run`. Now there are two sprites on screen.
 **What the framework generates from this:**
 ```
 init_sprites:
-    ; Sprite 0: hero
-    lda #<100
+    ; Sprite 0: hero (screen 100,100 -> VIC 124,150)
+    lda #<124
     sta $D000               ; sprite 0 X low
-    lda #<100
+    lda #<150
     sta $D001               ; sprite 0 Y
     lda #$07
     sta $D027               ; sprite 0 color = yellow
+    lda $d010
+    and #$FE                ; sprite 0 X MSB clear
 
-    ; Sprite 1: monster
-    lda #<200
+    ; Sprite 1: monster (screen 200,150 -> VIC 224,200)
+    lda #<224
     sta $D002               ; sprite 1 X low
-    lda #<150
+    lda #<200
     sta $D003               ; sprite 1 Y
     lda #$02
     sta $D028               ; sprite 1 color = red
+    lda $d010
+    and #$FD                ; sprite 1 X MSB clear
 
     +c64_sprite_enable_all
     rts
@@ -1111,12 +1155,20 @@ to VIC-II sprite position changes).
 **What the framework generates:**
 ```
 behaviors_update:
-    ; Behavior: move_hero
+    ; Behavior: move_hero (screen-space clamped, MSB-aware)
     +c64_joy_check JOY_UP, .b_s0u_1
+    lda $D001
+    cmp #$32                ; screen Y = 0 (VIC Y = 50)
+    bcc .b_s0u_1
+    beq .b_s0u_1
     dec $D001               ; move hero up
 .b_s0u_1:
     +c64_joy_check JOY_DOWN, .b_s0d_2
+    lda $D001
+    cmp #$F9                ; screen Y = 199 (VIC Y = 249)
+    bcs .b_s0d_2
     inc $D001               ; move hero down
+.b_s0d_2:
     ...
 ```
 
@@ -1160,9 +1212,14 @@ When hero and monster VIC-II sprites overlap, the hardware collision register
 .skip:
 
 beh_handler_hero_hit:
-    ; set_sprite_pos: hero -> (100, 100)
-    lda #<100
+    ; set_sprite_pos: hero -> screen (100, 100) = VIC (124, 150)
+    lda #<124
     sta $D000
+    lda $d010
+    and #$FE
+    sta $d010
+    lda #<150
+    sta $D001
     ...
 
     ; inc_score: +10
@@ -1256,7 +1313,9 @@ When you need custom logic, add it to `routines/game_logic.acme`:
 ```asm
     ;; Called every frame AFTER behaviors_update
     ;; Access joystick_state to see what WASD keys are pressed
-    ;; Write to $d000-$d007 for sprite positions
+    ;; Use +c64_sprite_set for screen-pixel positions, or remember that
+    ;; raw VIC-II registers are offset: VIC_X = screen_x + SPRITE_ORIGIN_X,
+    ;; VIC_Y = screen_y + SPRITE_ORIGIN_Y (24 / 50)
     ;; Read $d01e for collision status
     rts
 ```

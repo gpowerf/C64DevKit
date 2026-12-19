@@ -107,9 +107,20 @@ screen:
   mode: hires              # hires | multicolor | text
   background_color: 0      # 0-15
   border_color: 0          # 0-15
+  coordinate_space: screen # screen (default) | vic
 
 basic: true                # include BASIC SYS header
 ```
+
+`screen.coordinate_space` controls how sprite X/Y values in specs and test
+assertions are interpreted:
+
+- `screen` (default): 320×200 screen pixels — X 0–319, Y 0–199. Codegen
+  automatically adds the VIC-II display origin (+24, +50) and maintains the
+  9-bit X MSB in `$D010`.
+- `vic`: raw VIC-II sprite register coordinates — X 0–511, Y 0–255, with no
+  origin offset. Use this for projects whose routines read/write
+  `$D000–$D00F` directly (for example, the frozen Dodge release).
 
 ### spec/sprites.yaml — sprite definitions
 
@@ -117,13 +128,31 @@ basic: true                # include BASIC SYS header
 sprites:
   - name: player
     index: 0               # 0-7 (VIC-II sprite number)
-    x: 160                 # X position (0-511)
-    y: 120                 # Y position (0-255)
+    x: 160                 # X position (screen space 0-319 by default)
+    y: 120                 # Y position (screen space 0-199 by default)
     color: 7               # Color index (0-15)
     multicolor: false
     enabled: true
     data_file: "assets/sprites/player.spr"
 ```
+
+### Coordinate spaces
+
+The VIC-II sprite coordinate system starts in the border; the visible
+320×200 character display occupies sprite coordinates **X 24–343, Y 50–249**.
+C64DevKit therefore defaults specs and DSL actions to 320×200 screen pixels:
+
+| Concept | Screen space (default) | Raw VIC space (`coordinate_space: vic`) |
+|---|---|---|
+| X range | 0–319 | 0–511 |
+| Y range | 0–199 | 0–255 |
+| Row `r`, column `c` | X = `c*8`, Y = `r*8` | X = `24 + c*8`, Y = `50 + r*8` |
+| Register write | `VIC_X = X + 24`, `VIC_Y = Y + 50` | `VIC_X = X`, `VIC_Y = Y` |
+
+The generated `init_sprites`, `set_sprite_pos`, `update_sprite`, fallback
+joystick movement and live `sprite_x`/`sprite_y` assertions all use the
+configured space. Custom routines can use the constants/macros in
+`macros/c64devk.acme` (below).
 
 ### spec/behaviors.yaml — game behaviors
 
@@ -185,7 +214,8 @@ The framework ships a macro library that abstracts C64 hardware registers:
 | `+c64_wait_raster N` | Wait for raster line N |
 | `+c64_sprite_enable_all` | Enable all 8 sprites |
 | `+c64_sprite_disable_all` | Disable all sprites |
-| `+c64_sprite_set I, X, Y` | Set sprite I position to (X, Y) |
+| `+c64_sprite_set I, X, Y` | Set sprite I position in screen pixels (adds origin +24/+50, handles MSB) |
+| `+c64_sprite_set_vic I, X, Y` | Set sprite I position in raw VIC coordinates |
 | `+c64_sprite_set_color I, C` | Set sprite I color to C |
 | `+c64_joy_check JOY_UP, .skip` | Branch to `.skip` if UP not pressed |
 | `+c64_sprite_placeholder N` | Emit 64 bytes of placeholder sprite data |
@@ -209,6 +239,8 @@ The generated code provides these labels you can use:
 - `frame_ready` — byte, set to 1 on each raster IRQ
 - `joystick_state` — byte, joystick port 2 state (active high)
 - `joystick_prev` — byte, previous frame's joystick state
+- `SPRITE_ORIGIN_X` / `SPRITE_ORIGIN_Y` — screen-space → VIC offset constants (24 / 50)
+- `SPRITE_Y_HIDDEN` — parking Y value for hidden sprites (255)
 
 ## Key constraints
 

@@ -8,6 +8,10 @@ from typing import TYPE_CHECKING
 
 import yaml
 
+from .spec_parser import (
+    SCREEN_SPRITE_ORIGIN_X, SCREEN_SPRITE_ORIGIN_Y, COORDINATE_SPACES,
+)
+
 if TYPE_CHECKING:
     from .spec_parser import ProjectSpec
 
@@ -24,10 +28,11 @@ class Assertion:
     addr: int = 0
     label: str = ""
     size: int = 1
+    coordinate_space: str = "screen"
 
     @classmethod
-    def from_dict(cls, d: dict) -> "Assertion":
-        a = cls(what=d.get("what", "memory"))
+    def from_dict(cls, d: dict, coordinate_space: str = "screen") -> "Assertion":
+        a = cls(what=d.get("what", "memory"), coordinate_space=coordinate_space)
         a.sprite_index = int(d.get("index", d.get("sprite", 0)))
         a.addr = _parse_addr(d.get("addr", d.get("address", 0)))
         a.label = str(d.get("label", ""))
@@ -81,7 +86,7 @@ class TestCase:
     start_in_splash: bool = False
 
     @classmethod
-    def from_dict(cls, d: dict) -> "TestCase":
+    def from_dict(cls, d: dict, coordinate_space: str = "screen") -> "TestCase":
         t = cls(name=d.get("name", "unnamed"))
         t.start_in_splash = d.get("start") == "splash"
         for step in d.get("steps", []):
@@ -91,7 +96,7 @@ class TestCase:
         if isinstance(checks_raw, list):
             for c in checks_raw:
                 if isinstance(c, dict):
-                    t.checks.append(Assertion.from_dict(c))
+                    t.checks.append(Assertion.from_dict(c, coordinate_space))
         return t
 
 
@@ -100,14 +105,14 @@ class TestSpec:
     tests: list[TestCase] = field(default_factory=list)
 
     @classmethod
-    def from_yaml(cls, path: Path) -> "TestSpec":
+    def from_yaml(cls, path: Path, coordinate_space: str = "screen") -> "TestSpec":
         if not path.exists():
             return cls()
         with open(path) as f:
             data = yaml.safe_load(f) or {}
         tests = []
         for t in data.get("tests", []):
-            tests.append(TestCase.from_dict(t))
+            tests.append(TestCase.from_dict(t, coordinate_space))
         return cls(tests=tests)
 
 
@@ -237,6 +242,13 @@ def _run_spec_assertions(spec: "ProjectSpec") -> TestResult:
         result.failures = ["no sprites defined"]
         return result
 
+    space = getattr(spec.screen, "coordinate_space", "screen")
+    if space not in COORDINATE_SPACES:
+        result.passed = False
+        result.failures.append(
+            f"invalid coordinate_space '{space}' (expected one of {', '.join(COORDINATE_SPACES)})")
+        space = "screen"
+    max_x, max_y = (319, 199) if space == "screen" else (511, 255)
     seen_indices: set[int] = set()
     for s in spec.sprites:
         if s.index < 0 or s.index > 7:
@@ -246,12 +258,12 @@ def _run_spec_assertions(spec: "ProjectSpec") -> TestResult:
             result.passed = False
             result.failures.append(f"{s.name}: duplicate sprite index {s.index}")
         seen_indices.add(s.index)
-        if s.x < 0 or s.x > 511:
+        if s.x < 0 or s.x > max_x:
             result.passed = False
-            result.failures.append(f"{s.name}: x={s.x} out of range (0-511)")
-        if s.y < 0 or s.y > 255:
+            result.failures.append(f"{s.name}: x={s.x} out of range (0-{max_x})")
+        if s.y < 0 or s.y > max_y:
             result.passed = False
-            result.failures.append(f"{s.name}: y={s.y} out of range (0-255)")
+            result.failures.append(f"{s.name}: y={s.y} out of range (0-{max_y})")
         if spec.memory.sprite_data & 0x3F:
             result.passed = False
             result.failures.append(
@@ -275,7 +287,8 @@ def get_static_results(prg_path: Path, sym_path: Path, test_path: Path, spec: "P
 
 def _try_live_test(prg_path: Path, sym_path: Path, test_path: Path, spec: "ProjectSpec") -> list[TestResult] | None:
 
-    test_spec = TestSpec.from_yaml(test_path)
+    space = getattr(spec.screen, "coordinate_space", "screen")
+    test_spec = TestSpec.from_yaml(test_path, space)
     if not test_spec.tests:
         return None  # fall back to static
 
@@ -389,15 +402,20 @@ def _escape_splash(monitor, symbols, main_loop, test):
 
 
 def _check_init_state(monitor, spec, result):
+    space = getattr(spec.screen, "coordinate_space", "screen")
+    ox = SCREEN_SPRITE_ORIGIN_X if space == "screen" else 0
+    oy = SCREEN_SPRITE_ORIGIN_Y if space == "screen" else 0
     for s in spec.sprites:
         x_val = monitor.peek(0xD000 + s.index * 2)
         y_val = monitor.peek(0xD001 + s.index * 2)
-        if x_val != (s.x & 0xFF):
+        exp_x = (s.x + ox) & 0xFF
+        exp_y = (s.y + oy) & 0xFF
+        if x_val != exp_x:
             result.passed = False
-            result.failures.append(f"{s.name} x: expected <{s.x & 0xFF}>, got <{x_val}>")
-        if y_val != s.y:
+            result.failures.append(f"{s.name} x: expected <{exp_x}>, got <{x_val}>")
+        if y_val != exp_y:
             result.passed = False
-            result.failures.append(f"{s.name} y: expected <{s.y}>, got <{y_val}>")
+            result.failures.append(f"{s.name} y: expected <{exp_y}>, got <{y_val}>")
     if result.passed:
         result.failures = ["all sprites at configured positions"]
 
@@ -424,7 +442,7 @@ def _exec_step(monitor, symbols, frame_label, spec, step, result):
     elif "poke" in step:
         _exec_poke(monitor, symbols, step["poke"], result)
     elif "check" in step:
-        _exec_check(monitor, symbols, step["check"], result)
+        _exec_check(monitor, symbols, step["check"], result, spec)
     else:
         result.passed = False
         result.failures.append(f"unknown step: {list(step.keys())}")
@@ -476,9 +494,10 @@ def _exec_poke(monitor, symbols, params, result):
         monitor.poke(addr, value)
 
 
-def _exec_check(monitor, symbols, params, result):
+def _exec_check(monitor, symbols, params, result, spec=None):
     """Read value from emulated memory and evaluate assertion."""
-    assertion = Assertion.from_dict(params)
+    space = getattr(spec.screen, "coordinate_space", "screen") if spec else "screen"
+    assertion = Assertion.from_dict(params, coordinate_space=space)
     
     # Special case: crash check reads state variable
     if assertion.what == "crash":
@@ -490,8 +509,21 @@ def _exec_check(monitor, symbols, params, result):
                 result.failures.append(f"CRASH detected: state={state_val} (expected 0-4)")
         return
     
-    addr = _resolve_addr(symbols, assertion.addr, assertion.label)
-    value = monitor.peek(addr, assertion.size)
+    if assertion.what == "sprite_x":
+        idx = assertion.sprite_index
+        low = monitor.peek(0xD000 + idx * 2)
+        msb = (monitor.peek(0xD010) >> idx) & 1
+        raw = low | (msb << 8)
+        origin = SCREEN_SPRITE_ORIGIN_X if space == "screen" else 0
+        value = raw - origin
+    elif assertion.what == "sprite_y":
+        idx = assertion.sprite_index
+        raw = monitor.peek(0xD001 + idx * 2)
+        origin = SCREEN_SPRITE_ORIGIN_Y if space == "screen" else 0
+        value = raw - origin
+    else:
+        addr = _resolve_addr(symbols, assertion.addr, assertion.label)
+        value = monitor.peek(addr, assertion.size)
     if not assertion.check(value):
         result.passed = False
         desc = assertion.describe()

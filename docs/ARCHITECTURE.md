@@ -173,6 +173,7 @@ class ScreenConfig:
     background_color: int   # 0-15
     border_color: int       # 0-15
     multicolor: bool        # multicolor mode flag
+    coordinate_space: str   # "screen" (0-319 x 0-199) or "vic" (raw registers)
 ```
 
 ### SpriteDef
@@ -182,8 +183,8 @@ class ScreenConfig:
 class SpriteDef:
     name: str          # identifier (used in behaviors)
     index: int         # VIC-II sprite number (0-7)
-    x: int             # X position (0-511)
-    y: int             # Y position (0-255)
+    x: int             # X position (0-319 screen default; 0-511 in vic mode)
+    y: int             # Y position (0-199 screen default; 0-255 in vic mode)
     color: int         # sprite color (0-15)
     multicolor: bool   # multicolor sprite
     multicolor1: int   # multicolor 1 (shared)

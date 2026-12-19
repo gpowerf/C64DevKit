@@ -14,6 +14,11 @@ screen:
   mode: hires
   background_color: 0
   border_color: 0
+  # Sprite coordinate space:
+  #   screen — 320x200 screen pixels (X 0-319, Y 0-199); default.
+  #            Codegen adds the VIC-II display origin (+24, +50).
+  #   vic    — raw VIC-II sprite registers (X 0-511, Y 0-255).
+  coordinate_space: screen
 
 basic: true
 

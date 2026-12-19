@@ -22,6 +22,10 @@ screen:
   screen_ram: 0x0400
   background_color: 0   # overridden by color RAM zones in game_init
   border_color: 11      # dark gray
+  # Legacy raw VIC-II sprite coordinates: this project's routines read and
+  # write $D000-$D00F directly. Keeps the framework output unchanged for
+  # the frozen RELEASE.sha256 binary; new projects default to screen space.
+  coordinate_space: vic
 
 basic: true
 

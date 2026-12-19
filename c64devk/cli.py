@@ -16,7 +16,7 @@ from .config import (
     get_output_src_dir,
     get_output_build_dir,
 )
-from .spec_parser import ProjectSpec
+from .spec_parser import ProjectSpec, COORDINATE_SPACES
 from .codegen import run_build
 from . import thec64
 
@@ -808,6 +808,15 @@ def _validate_spec(spec: ProjectSpec) -> list[str]:
         errors.append(f"c64devk.yaml: memory.sprite_data (${mem.sprite_data:04X}) "
                        "must be 64-byte aligned (divisible by $40)")
 
+    space = getattr(spec.screen, "coordinate_space", "screen")
+    if space not in COORDINATE_SPACES:
+        errors.append(
+            f"c64devk.yaml: screen.coordinate_space '{space}' must be one of "
+            + ", ".join(COORDINATE_SPACES)
+        )
+        space = "screen"
+    max_x, max_y = (319, 199) if space == "screen" else (511, 255)
+
     seen: set[int] = set()
     for s in spec.sprites:
         if s.index < 0 or s.index > 7:
@@ -815,10 +824,14 @@ def _validate_spec(spec: ProjectSpec) -> list[str]:
         if s.index in seen:
             errors.append(f"sprites.yaml: '{s.name}': duplicate index {s.index}")
         seen.add(s.index)
-        if s.x < 0 or s.x > 511:
-            errors.append(f"sprites.yaml: '{s.name}': x={s.x} must be 0-511")
-        if s.y < 0 or s.y > 255:
-            errors.append(f"sprites.yaml: '{s.name}': y={s.y} must be 0-255")
+        if s.x < 0 or s.x > max_x:
+            errors.append(
+                f"sprites.yaml: '{s.name}': x={s.x} must be 0-{max_x} "
+                f"({space} coordinates)")
+        if s.y < 0 or s.y > max_y:
+            errors.append(
+                f"sprites.yaml: '{s.name}': y={s.y} must be 0-{max_y} "
+                f"({space} coordinates)")
 
     sprite_names = {s.name for s in spec.sprites}
     for b in spec.behaviors:

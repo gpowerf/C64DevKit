@@ -75,7 +75,32 @@ JOY_FIRE  = %00010000
     sta $d015
 }
 
+; VIC-II sprite registers originate in the border; the visible 320x200
+; screen occupies sprite coordinates X 24..343, Y 50..249.
+SPRITE_ORIGIN_X = 24
+SPRITE_ORIGIN_Y = 50
+SPRITE_Y_HIDDEN = 255
+
+; Set sprite position in 320x200 screen pixels (handles X MSB via $d010).
+; Arguments must be compile-time constants/expressions.
 !macro c64_sprite_set .index, .x, .y {
+    .is_x = .index * 2
+    .vx = .x + SPRITE_ORIGIN_X
+    lda #<.vx
+    sta $d000 + .is_x
+    lda #<(.y + SPRITE_ORIGIN_Y)
+    sta $d001 + .is_x
+    lda $d010
+    !if .vx > 255 {
+        ora #(1 << .index)
+    } else {
+        and #($ff - (1 << .index))
+    }
+    sta $d010
+}
+
+; Raw VIC-II register coordinates (0..511 X, 0..255 Y); no origin offset.
+!macro c64_sprite_set_vic .index, .x, .y {
     .is_x = .index * 2
     lda #<.x
     sta $d000 + .is_x
