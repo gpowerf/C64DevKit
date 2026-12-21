@@ -1,0 +1,12 @@
+# Optional requirements registry — link tests to documented behaviour.
+# requirements:
+#   - id: R1
+#     text: Player moves with the joystick.
+#     scenarios:
+#       - id: S1
+#         text: Holding left decreases the player's X position.
+#
+# In spec/tests.yaml, tests can carry:
+#   requirement: R1        # or [R1, R2]
+#   scenario: S1           # or [S1, S2]
+#   covers: [R1, S1]       # any requirement or scenario IDs

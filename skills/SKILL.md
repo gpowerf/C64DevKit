@@ -37,6 +37,14 @@ c64devk new <name> [-d DIR]   Scaffold a new project
 c64devk build [-p DIR]        Parse specs, generate .asm, assemble, produce .prg
 c64devk run [-p DIR] [--headless]  Build then launch in VICE
 c64devk test [-p DIR]         Run test assertions (under development)
+c64devk change new <slug> [-p DIR]      Scaffold changes/<slug>/ proposal + tasks + delta
+c64devk change list [-p DIR]            List active changes and task progress
+c64devk change show <slug> [-p DIR]     Print a change's proposal and tasks
+c64devk change archive <slug> [-p DIR] [--force]
+                              Promote delta.yaml into spec/*.yaml, archive to
+                              changes/archive/<date>-<slug>/, and prepend a
+                              CHANGELOG.md entry (--force ignores incomplete
+                              tasks)
 c64devk --version             Print version
 ```
 
@@ -53,6 +61,9 @@ mygame/
 │   └── game_logic.acme       Called once per frame, write game logic here
 ├── assets/                   Binary assets
 │   └── sprites/              .spr files (raw 64-byte sprite data)
+├── changes/                  Active change folders (proposal.md + tasks.md)
+│   └── archive/              Archived changes (YYYY-MM-DD-<slug>/)
+├── CHANGELOG.md              Change history (prepended by change archive)
 └── output/                   Generated files (safe to gitignore)
     ├── src/                  Generated .acme assembly files
     │   ├── main.acme         Main generated assembly

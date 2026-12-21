@@ -67,6 +67,32 @@ behaviors:
 
 `c64devk build && c64devk run` — now colliding sprites play a sound and add score.
 
+### Change folders
+
+Track a feature across sessions with a lightweight change folder
+(`changes/<slug>/proposal.md`, `tasks.md`, optional `delta.yaml`).
+Archiving moves it to `changes/archive/<date>-<slug>/`, promotes the
+delta into `spec/*.yaml`, and prepends a `CHANGELOG.md` entry.
+
+```bash
+c64devk change new add-dark-mode   # scaffold proposal, tasks, delta template
+c64devk change list                # show active changes and task progress
+c64devk change show add-dark-mode  # print proposal, tasks, delta
+c64devk change archive add-dark-mode  # promote delta + update CHANGELOG.md
+```
+
+A `delta.yaml` describes spec changes while the feature is in flight:
+`added` (full definitions), `modified` (partial field updates keyed by
+name; lists/maps replace), and `removed` (names) for `sprites` and
+`behaviors`. `build`, `run`, `test` and `check` overlay active deltas
+in memory when loading the spec, so you can implement and verify the
+feature before archiving without touching canonical `spec/*.yaml`.
+`check` validates delta references and fields; `archive` refuses to run
+while unchecked tasks or invalid deltas remain (`--force` overrides
+tasks only). Promotion edits only the affected items, preserving
+comments in the rest of `spec/*.yaml`. Other commands take `-p DIR` to
+target a project.
+
 **When you need custom logic**, write assembly in `routines/game_logic.acme`.
 This file is called every frame and never overwritten by the build.
 See `skills/SKILL.md` for the full spec language reference and 8 C64 code patterns.
@@ -82,6 +108,9 @@ mygame/
 │   └── behaviors.yaml     # Behaviors and game logic
 ├── routines/              # Custom 6502 assembly (never overwritten)
 │   └── game_logic.acme    # Called every frame, write your code here
+├── changes/               # Change folders (proposal.md + tasks.md)
+│   └── archive/           # Completed changes (dated)
+├── CHANGELOG.md           # History (entries prepended by change archive)
 ├── assets/                # Binary assets
 │   └── sprites/           # .spr files (raw 64-byte sprite data)
 └── output/                # Generated files (safe to gitignore)
@@ -268,6 +297,32 @@ c64devk test           # Build + run static verification
 | `spec_validation` | Sprite indices unique, positions in range, memory aligned |
 
 Additional tests go in `spec/tests.yaml`. Live VICE testing is supported when a display (or xvfb) is available, falling back to static mode automatically.
+
+### Requirements and test traceability
+
+An optional `spec/requirements.yaml` registry documents requirements and their scenarios; tests in `spec/tests.yaml` can link to them with `requirement:`, `scenario:`, or `covers:` (single ID or list). `c64devk check` errors on unknown or orphan IDs and warns about requirements/scenarios with no linked test, and `c64devk test` shows linked IDs beside live test results.
+
+```yaml
+# spec/requirements.yaml
+requirements:
+  - id: R1
+    text: Player moves with the joystick.
+    scenarios:
+      - id: S1
+        text: Holding left decreases the player's X position.
+```
+
+```yaml
+# spec/tests.yaml
+tests:
+  - name: moves_left
+    requirement: R1
+    scenario: S1
+    steps:
+      - poke: {addr: 0xDC00, value: 0xFB}
+      - advance: 2
+      - check: {what: sprite_x, index: 0, lt: 160}
+```
 
 ### Agent verification (eyes and ears)
 

@@ -1,6 +1,8 @@
 # Test definitions
 # Steps: advance N frames, poke sprites into position, check assertions
-# Each test can have setup steps then assertions
+# Each test can have setup steps then assertions.
+# Optional traceability: requirement: R1 / scenario: S1 / covers: [R1, S1]
+# (validated against spec/requirements.yaml by `c64devk check`).
 
 tests:
   - name: player_starts_at_configured_position

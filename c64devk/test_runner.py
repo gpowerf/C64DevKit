@@ -11,6 +11,7 @@ import yaml
 from .spec_parser import (
     SCREEN_SPRITE_ORIGIN_X, SCREEN_SPRITE_ORIGIN_Y, COORDINATE_SPACES,
 )
+from .requirements import ref_list
 
 if TYPE_CHECKING:
     from .spec_parser import ProjectSpec
@@ -84,11 +85,18 @@ class TestCase:
     steps: list[dict] = field(default_factory=list)
     checks: list[Assertion] = field(default_factory=list)
     start_in_splash: bool = False
+    requirement_ids: list[str] = field(default_factory=list)
+    scenario_ids: list[str] = field(default_factory=list)
+    covers: list[str] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, d: dict, coordinate_space: str = "screen") -> "TestCase":
         t = cls(name=d.get("name", "unnamed"))
         t.start_in_splash = d.get("start") == "splash"
+        t.requirement_ids = ref_list(
+            d.get("requirement", d.get("requirements")))
+        t.scenario_ids = ref_list(d.get("scenario", d.get("scenarios")))
+        t.covers = ref_list(d.get("covers"))
         for step in d.get("steps", []):
             if isinstance(step, dict):
                 t.steps.append(step)
@@ -98,6 +106,13 @@ class TestCase:
                 if isinstance(c, dict):
                     t.checks.append(Assertion.from_dict(c, coordinate_space))
         return t
+
+    def refs(self) -> list[str]:
+        seen: list[str] = []
+        for ref in (*self.requirement_ids, *self.scenario_ids, *self.covers):
+            if ref not in seen:
+                seen.append(ref)
+        return seen
 
 
 @dataclass
@@ -121,6 +136,7 @@ class TestResult:
     test_name: str
     passed: bool = True
     failures: list[str] = field(default_factory=list)
+    refs: list[str] = field(default_factory=list)
 
     @property
     def status(self) -> str:
@@ -300,6 +316,7 @@ def _try_live_test(prg_path: Path, sym_path: Path, test_path: Path, spec: "Proje
             tr = TestResult(test_name=f"live:{test.name}")
             tr.passed = False
             tr.failures.append(f"exception: {e}")
+        tr.refs = test.refs()
         results.append(tr)
     return results
 
@@ -542,6 +559,7 @@ def print_results(results: list[TestResult], mode: str = "static") -> None:
     print(f"  {'=' * 40}")
     for r in results:
         marker = "✓" if r.passed else "✗"
-        print(f"  {marker} {r.test_name}")
+        refs = f" [{', '.join(r.refs)}]" if r.refs else ""
+        print(f"  {marker} {r.test_name}{refs}")
         for f in r.failures:
             print(f"    {f}")

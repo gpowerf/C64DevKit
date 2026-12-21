@@ -17,6 +17,82 @@ hashes link each entry back to the git record.
 
 ---
 
+## 2026-12-21 · framework: requirement/scenario test traceability
+
+- **What:** added optional `spec/requirements.yaml` registry
+  (`requirements` with `id`, `text`, and `scenarios` ids/texts) and
+  `requirement` / `scenario` / `covers` tags on `spec/tests.yaml` cases.
+  New `c64devk/requirements.py` loads/validates the registry (duplicate
+  or malformed IDs) and `validate_links` reports unknown/orphan test
+  references as errors and uncovered requirements/scenarios as warnings.
+  `c64devk check` runs this validation when the registry is present and
+  reports requirement/scenario counts; `c64devk test` parses the tags
+  and prints linked IDs beside live test results. New project template
+  scaffolds a commented `spec/requirements.yaml` and mentions the tags
+  in `spec/tests.yaml`; README, `AGENTS.md` and tests updated.
+- **Why:** closes the last high-value OpenSpec gap for a solo workflow —
+  makes the test suite provably trace back to documented behaviour and
+  flags requirements/scenarios that have no test.
+- **Verification:** `python3 -m pytest -q` — 152 passed, including 25 new
+  requirement/traceability tests (registry loading/validation, link
+  resolution, coverage warnings, tag parsing, result display, and CLI
+  `check` integration).
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-21 · framework: delta specs in change folders
+
+- **What:** `c64devk change new` now scaffolds `delta.yaml` alongside
+  `proposal.md` and `tasks.md`. A delta supports `added` (full
+  definitions), `modified` (partial field updates keyed by name; lists
+  and maps replace wholesale), and `removed` (names) for `sprites` and
+  `behaviors`. `c64devk check` validates active deltas (sections, ops,
+  allowed fields, duplicate/conflicting names, and add/modify/remove
+  references against `spec/*.yaml`). `c64devk change archive` validates
+  the delta, promotes it into `spec/sprites.yaml` / `spec/behaviors.yaml`
+  before archiving, and reports promoted files; promotion edits only the
+  affected list item/fields, preserving comments and formatting
+  elsewhere. `build`, `test`, `run` and `check` overlay active deltas
+  in memory when loading `ProjectSpec`, so the feature can be built and
+  verified before archiving while canonical `spec/*.yaml` stays clean.
+  `change show` prints `delta.yaml`; README, `AGENTS.md`,
+  `skills/SKILL.md` and tests updated.
+- **Why:** lets canonical specs stay stable while a feature is in
+  flight, makes spec changes explicit and reviewable, and closes the
+  drift between `spec/*.yaml` and code without losing the comment-heavy
+  design documentation in `behaviors.yaml`.
+- **Verification:** `python3 -m pytest -q` — 127 passed, including new
+  tests for delta validation rules, comment-preserving promotion,
+  rejected invalid deltas, missing-spec creation, `check` integration,
+  in-memory build overlay and CLI archive promotion.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-21 · framework: change folders (new/list/show/archive)
+
+- **What:** added a change-folder lifecycle: `c64devk change new <slug>`
+  scaffolds `changes/<slug>/proposal.md` + `tasks.md`, `change list`
+  shows active changes with checkbox progress, `change show <slug>`
+  prints both files, and `change archive <slug>` moves the folder to
+  `changes/archive/<YYYY-MM-DD>-<slug>/` and prepends a CHANGELOG entry
+  (What/Why/Verification/Commits) built from the proposal sections.
+  `archive` refuses incomplete checklists unless `--force` is passed.
+  New projects scaffold `changes/` and `CHANGELOG.md`; README,
+  `skills/SKILL.md` and `AGENTS.md` document the workflow. New module
+  `c64devk/changes.py` and tests `tests/test_changes.py`.
+- **Why:** a single dev working across sessions needs a durable planning
+  unit (proposal + tasks) and an automated archive/CHANGELOG step instead
+  of ad-hoc session notes and hand-maintained change history.
+- **Verification:** `python3 -m pytest -q` — 118 passed, including 21 new
+  change-lifecycle tests (slug validation, scaffolding, task counting,
+  proposal parsing, force/incomplete archive, changelog prepend ordering,
+  CLI new/list/show/archive and new-project scaffolding).
+- **Commits:** (this change set)
+
+---
+
 ## 2026-10-01 · c64devkit: binary freeze guard — RELEASE.sha256 + check-release
 
 - **What:** `games/dodge/RELEASE.sha256` pins the blessed PRG (the

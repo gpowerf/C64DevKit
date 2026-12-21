@@ -213,30 +213,40 @@ class ProjectSpec:
             spec.constraints = config.get("constraints", [])
             spec.routines = config.get("routines", [])
 
-        spec_dir = project_dir / "spec"
-        if spec_dir.exists():
-            spec._load_sprites(project_dir)
-            spec._load_behaviors(project_dir)
+        from . import changes
+
+        try:
+            effective_texts = changes.effective_spec_texts(project_dir)
+        except changes.ChangeError as e:
+            raise ValueError(str(e))
+
+        spec._load_sprites(project_dir, effective_texts.get("sprites.yaml"))
+        spec._load_behaviors(
+            project_dir, effective_texts.get("behaviors.yaml"))
 
         return spec
 
-    def _load_sprites(self, project_dir: Path) -> None:
-        sprites_path = project_dir / "spec" / "sprites.yaml"
-        if not sprites_path.exists():
-            return
-        with open(sprites_path) as f:
-            data = yaml.safe_load(f)
+    def _load_sprites(self, project_dir: Path,
+                      text: str | None = None) -> None:
+        if text is None:
+            sprites_path = project_dir / "spec" / "sprites.yaml"
+            if not sprites_path.exists():
+                return
+            text = sprites_path.read_text()
+        data = yaml.safe_load(text) if text else None
         if not data or "sprites" not in data:
             return
         for i, s in enumerate(data["sprites"]):
             self.sprites.append(SpriteDef.from_dict(s, i))
 
-    def _load_behaviors(self, project_dir: Path) -> None:
-        behavior_path = project_dir / "spec" / "behaviors.yaml"
-        if not behavior_path.exists():
-            return
-        with open(behavior_path) as f:
-            data = yaml.safe_load(f)
+    def _load_behaviors(self, project_dir: Path,
+                        text: str | None = None) -> None:
+        if text is None:
+            behavior_path = project_dir / "spec" / "behaviors.yaml"
+            if not behavior_path.exists():
+                return
+            text = behavior_path.read_text()
+        data = yaml.safe_load(text) if text else None
         if not data or "behaviors" not in data:
             return
         for b in data["behaviors"]:

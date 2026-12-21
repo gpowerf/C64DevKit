@@ -5,21 +5,29 @@
 **The spec is the single source of truth.** Every change begins with a spec update, never with assembly code. The workflow is:
 
 ```
-spec change  →  build  →  test  →  commit
+change new  →  spec change  →  build  →  test  →  change archive  →  commit
 ```
 
 Reverse this and you're vibe coding. Don't.
 
 ### The Loop
 
-1. **Change the spec** (`spec/*.yaml`) to describe what the program should do
-2. **`c64devk build`** — regenerates assembly, assembles .prg
-3. **`c64devk run`** — launch in VICE, verify behaviour
-4. **`c64devk test`** — run assertions (requires VICE headless)
-5. **`c64devk check`** — validate spec consistency before committing
-6. **Commit** the spec changes (and any routine changes they required)
-7. **Log it** — append a `CHANGELOG.md` entry (ID, What, Why, commits;
-   OpenSpec-style history, conventions in the file header)
+1. **`c64devk change new <slug>`** — scaffold a change folder
+   (`changes/<slug>/proposal.md` + `tasks.md`, optional `delta.yaml`);
+   fill in What/Why/Verification and the spec delta (`added`/`modified`/
+   `removed` for `sprites` and `behaviors`)
+2. **Change the spec** (`spec/*.yaml`) or put the spec delta in
+   `changes/<slug>/delta.yaml` (active deltas are overlaid in memory by
+   `build`/`run`/`test`/`check`; `archive` promotes them to disk) — describe
+   what the program should do
+3. **`c64devk build`** — regenerates assembly, assembles .prg
+4. **`c64devk run`** — launch in VICE, verify behaviour
+5. **`c64devk test`** — run assertions (requires VICE headless)
+6. **`c64devk check`** — validate spec consistency and active deltas
+7. **`c64devk change archive <slug>`** — promote `delta.yaml` into
+   `spec/*.yaml`, move to `changes/archive/<date>-<slug>/`, and prepend
+   the `CHANGELOG.md` entry (refuses incomplete tasks; `--force` overrides)
+8. **Commit** the spec changes (and any routine changes they required)
 
 ### What Goes Where
 
@@ -28,10 +36,13 @@ Reverse this and you're vibe coding. Don't.
 | `spec/game.yaml` | Screen mode, colours, zones | Change visuals |
 | `spec/sprites.yaml` | Sprite definitions (pos, colour, data) | Add/change sprites |
 | `spec/behaviors.yaml` | DSL actions + complete game design doc | Any behaviour change |
-| `spec/tests.yaml` | Test assertions via VICE monitor | Add tests for behaviour |
+| `spec/tests.yaml` | Test assertions via VICE monitor (+ optional requirement/scenario/covers links) | Add tests for behaviour |
+| `spec/requirements.yaml` | Optional requirement/scenario IDs for coverage checks | Document requirements/acceptance scenarios |
 | `routines/game_logic.acme` | Custom 6502 assembly | When DSL can't express it |
 | `c64devk.yaml` | Memory layout, project config | Memory planning |
 | `assets/` | Binary data (sprites, charset) | Add sprite/art assets |
+| `changes/<slug>/` | Proposal, tasks, and optional spec delta | At the start of a feature |
+| `CHANGELOG.md` | Change history | Updated by `change archive` |
 
 **If you edit `routines/`, you MUST also update `spec/behaviors.yaml`** to document the change. The spec is the documentation — even if the DSL can't generate the code yet, the spec describes what the code does.
 
@@ -80,6 +91,10 @@ c64devk run --headless      # Run without GUI (for test env)
 c64devk test                # Run spec/tests.yaml assertions
 c64devk test --static       # Static checks only, no VICE
 c64devk check               # Validate specs (no build)
+c64devk change new <slug>   # Scaffold a change folder (proposal + tasks)
+c64devk change list         # List active changes and task progress
+c64devk change show <slug>  # Print a change's proposal and tasks
+c64devk change archive <slug>  # Archive change + prepend CHANGELOG entry
 c64devk clean               # Remove output/
 c64devk doctor              # Check toolchain
 c64devk new <name>          # Scaffold new project
@@ -167,6 +182,7 @@ Prefer Option A for game-specific logic. Prefer Option B for patterns you use ac
 
 Additional checks from `c64devk check`:
 - All spec files parse without error
+- Test requirement/scenario links resolve; uncovered IDs are warned
 - Data files referenced by sprites exist on disk
 - Score/lives/level variables used in display are declared
 - No orphaned labels (referenced but undefined)
@@ -182,11 +198,15 @@ mygame/
 │   ├── game.yaml        # Screen setup
 │   ├── sprites.yaml     # Sprite definitions
 │   ├── behaviors.yaml   # DSL actions + game design doc
-│   └── tests.yaml       # Test assertions
+│   ├── tests.yaml       # Test assertions (+ requirement/scenario links)
+│   └── requirements.yaml # Optional requirement/scenario registry
 ├── routines/
 │   └── game_logic.acme  # Custom 6502 (called each frame)
 ├── assets/
 │   └── sprites/         # .spr files (64-byte raw data)
+├── changes/             # Change folders (proposal.md + tasks.md)
+│   └── archive/         # Archived changes (YYYY-MM-DD-<slug>/)
+├── CHANGELOG.md         # Change history (prepended by change archive)
 └── output/              # Generated (gitignore)
     ├── src/main.acme    # Generated assembly
     └── build/<name>.prg # Ready-to-run C64 program

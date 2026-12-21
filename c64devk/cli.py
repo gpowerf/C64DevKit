@@ -18,7 +18,7 @@ from .config import (
 )
 from .spec_parser import ProjectSpec, COORDINATE_SPACES
 from .codegen import run_build
-from . import thec64
+from . import changes, requirements, thec64
 
 
 def main() -> None:
@@ -43,6 +43,27 @@ def main() -> None:
     p_test.add_argument("--static", "-s", action="store_true", help="Skip live VICE tests")
     p_check = sub.add_parser("check", help="Validate spec completeness and consistency")
     p_check.add_argument("--project", "-p", default=".", help="Project directory")
+    p_change = sub.add_parser(
+        "change", help="Manage change folders (new, list, show, archive)")
+    change_sub = p_change.add_subparsers(dest="change_command")
+
+    p_ch_new = change_sub.add_parser("new", help="Scaffold a change folder")
+    p_ch_new.add_argument("slug", help="Change slug (e.g. add-dark-mode)")
+    p_ch_new.add_argument("--project", "-p", default=".", help="Project directory")
+
+    p_ch_list = change_sub.add_parser("list", help="List active changes")
+    p_ch_list.add_argument("--project", "-p", default=".", help="Project directory")
+
+    p_ch_show = change_sub.add_parser("show", help="Show a change's proposal and tasks")
+    p_ch_show.add_argument("slug", help="Change slug")
+    p_ch_show.add_argument("--project", "-p", default=".", help="Project directory")
+
+    p_ch_archive = change_sub.add_parser(
+        "archive", help="Archive a change and prepend its CHANGELOG entry")
+    p_ch_archive.add_argument("slug", help="Change slug")
+    p_ch_archive.add_argument("--project", "-p", default=".", help="Project directory")
+    p_ch_archive.add_argument("--force", action="store_true",
+                              help="Archive even with incomplete tasks")
     p_clean = sub.add_parser("clean", help="Remove output/ directory")
     p_clean.add_argument("--project", "-p", default=".", help="Project directory")
     p_shot = sub.add_parser("shot", help="Capture a screenshot of the running game in VICE")
@@ -197,6 +218,8 @@ def main() -> None:
             cmd_test(args.project, args.static)
         case "check":
             cmd_check(args.project)
+        case "change":
+            cmd_change(args)
         case "clean":
             cmd_clean(args.project)
         case "shot":
@@ -259,6 +282,8 @@ def cmd_new(name: str, parent: str) -> None:
     print(f"  spec/               — YAML spec files")
     print(f"  routines/           — custom assembly code")
     print(f"  assets/             — sprite, charset, music files")
+    print(f"  changes/            — change folders (c64devk change new)")
+    print(f"  CHANGELOG.md        — change history (filled by change archive)")
     print()
     print(f"Next: cd {name} && c64devk build")
 
@@ -275,7 +300,11 @@ def cmd_build(project_path: str) -> None:
         sys.exit(1)
 
     print(f"Building project: {project_dir.name}")
-    spec = ProjectSpec.from_dir(project_dir)
+    try:
+        spec = ProjectSpec.from_dir(project_dir)
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
 
     errors = _validate_spec(spec)
     if errors:
@@ -418,6 +447,7 @@ def cmd_check(project_path: str) -> None:
     spec_errors = _validate_spec(spec)
     errors.extend(spec_errors)
 
+
     # Check data files exist
     for s in spec.sprites:
         if s.data_file and s.data_file != _default_sprite_path(s.index):
@@ -512,6 +542,25 @@ def cmd_check(project_path: str) -> None:
     else:
         warnings.append("No spec/tests.yaml — add tests to validate behaviour")
 
+    # Requirement/scenario registry and test traceability when present.
+    req_path = project_dir / "spec" / "requirements.yaml"
+    try:
+        req_defs = requirements.load_requirements(req_path)
+    except requirements.RequirementError as e:
+        errors.extend(str(e).splitlines())
+        req_defs = None
+    if req_defs is not None:
+        if req_defs:
+            n_scenarios = sum(len(r.scenarios) for r in req_defs)
+            info.append(
+                f"Requirements: {len(req_defs)} defined, "
+                f"{n_scenarios} scenario(s)"
+            )
+        req_errors, req_warnings = requirements.validate_links(
+            req_defs, test_path)
+        errors.extend(req_errors)
+        warnings.extend(req_warnings)
+
     _print_check_result(len(errors), len(warnings), len(info), errors, warnings, info)
     if errors:
         sys.exit(1)
@@ -548,6 +597,99 @@ def _print_check_result(
 
 def _default_sprite_path(idx: int) -> str:
     return f"assets/sprites/sprite{idx}.spr"
+
+
+def cmd_change(args: argparse.Namespace) -> None:
+    action = getattr(args, "change_command", None)
+    if action == "new":
+        cmd_change_new(args.project, args.slug)
+    elif action == "show":
+        cmd_change_show(args.project, args.slug)
+    elif action == "archive":
+        cmd_change_archive(args.project, args.slug, args.force)
+    else:
+        cmd_change_list(args.project)
+
+
+def _change_project_dir(project_path: str) -> Path:
+    project_dir = Path(project_path).resolve()
+    if not project_dir.is_dir():
+        print(f"Error: '{project_dir}' is not a directory", file=sys.stderr)
+        sys.exit(1)
+    return project_dir
+
+
+def cmd_change_new(project_path: str, slug: str) -> None:
+    project_dir = _change_project_dir(project_path)
+    try:
+        dest = changes.create_change(project_dir, slug)
+    except changes.ChangeError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+    rel = dest.relative_to(project_dir)
+    print(f"Created change '{slug}' at {rel}")
+    print(f"  {rel / changes.PROPOSAL_FILENAME} — what, why, verification")
+    print(f"  {rel / changes.TASKS_FILENAME} — implementation checklist")
+    print(f"  {rel / changes.DELTA_FILENAME} — optional spec delta (added/modified/removed)")
+    print()
+    print(f"Next: fill in the change, then `c64devk change archive {slug}`")
+
+
+def cmd_change_list(project_path: str) -> None:
+    project_dir = _change_project_dir(project_path)
+    active = changes.active_changes(project_dir)
+    if not active:
+        archived = len(changes.archived_changes(project_dir))
+        suffix = f" ({archived} archived)" if archived else ""
+        print(f"No active changes{suffix}.")
+        return
+    print("Active changes:")
+    for path in active:
+        done, total = changes.count_tasks(path / changes.TASKS_FILENAME)
+        progress = f"{done}/{total} tasks" if total else "no tasks"
+        print(f"  {path.name:.<28} {progress}")
+
+
+def cmd_change_show(project_path: str, slug: str) -> None:
+    project_dir = _change_project_dir(project_path)
+    err = changes.validate_slug(slug)
+    if err:
+        print(f"Error: {err}", file=sys.stderr)
+        sys.exit(1)
+    change_dir = changes.changes_dir(project_dir) / slug
+    if not change_dir.is_dir():
+        print(f"Error: change '{slug}' not found in {changes.changes_dir(project_dir)}",
+              file=sys.stderr)
+        sys.exit(1)
+    for filename in (
+        changes.PROPOSAL_FILENAME,
+        changes.TASKS_FILENAME,
+        changes.DELTA_FILENAME,
+    ):
+        path = change_dir / filename
+        print(f"=== {filename} ===")
+        if path.exists():
+            print(path.read_text().rstrip())
+        else:
+            print("(missing)")
+        print()
+
+
+def cmd_change_archive(project_path: str, slug: str, force: bool) -> None:
+    project_dir = _change_project_dir(project_path)
+    try:
+        dest, incomplete, promoted = changes.archive_change(
+            project_dir, slug, force=force)
+    except changes.ChangeError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+    rel = dest.relative_to(project_dir)
+    print(f"Archived '{slug}' → {rel}")
+    if promoted:
+        print(f"  Promoted delta into: {', '.join(promoted)}")
+    print(f"  Updated {changes.CHANGELOG_FILENAME}")
+    if incomplete:
+        print(f"  Warning: archived with {incomplete} incomplete task(s)")
 
 
 def cmd_clean(project_path: str) -> None:
