@@ -17,6 +17,34 @@ hashes link each entry back to the git record.
 
 ---
 
+## 2026-12-22 · framework: bitmap image conversion (`c64devk image`)
+
+- **What:** added `c64devk/bitmap.py` and the `c64devk image` CLI command
+  for converting PNG/JPG artwork to C64 bitmap-mode data tables. Supports
+  multicolor bitmap (160×200 fat / 320×200 physical, fixed global
+  background + ≤3 extra colours per 8×8 cell; 8000-byte cell-major
+  bitmap, 1000-byte screen RAM, 1000-byte colour RAM) and hires bitmap
+  (320×200, 2 colours per cell; bitmap + screen RAM). Options cover crop,
+  saturation/contrast, background colour, 8×8 Bayer ordered dither or
+  none, dither strength, detail-mask attenuation, output format
+  (`bin`/`inc`/`both`) and preview scale. Emits binary tables and/or an
+  ACME include plus a preview PNG. `c64devk doctor`/`setup` report Pillow
+  and numpy as optional image dependencies; README and `skills/SKILL.md`
+  document the workflow.
+- **Why:** automatic palette-constrained conversion plus detail-masked
+  ordered dithering makes painterly artwork usable as C64 multicolor
+  bitmap screens; sharing it in the framework avoids duplicated
+  per-project conversion scripts.
+- **Verification:** `python3 -m pytest -q` — 171 passed, including 19 new
+  bitmap/CLI tests (constraint sizes, decode round-trip for multicolor and
+  hires, custom background, dither/detail-mask behaviour, crop/option
+  validation, bin/inc output, CLI integration, doctor output). Verified
+  `c64devk image` on `CoverArt.jpeg` produces 8000/1000/1000-byte tables
+  with max 4 colours/cell (371 full cells) and a matching preview.
+- **Commits:** (this change set)
+
+---
+
 ## 2026-12-21 · framework: requirement/scenario test traceability
 
 - **What:** added optional `spec/requirements.yaml` registry

@@ -81,6 +81,39 @@ def main() -> None:
     p_audio.add_argument("--no-analyze", action="store_true",
                          help="Skip the spectrogram fingerprint")
 
+    p_image = sub.add_parser(
+        "image",
+        help="Convert PNG/JPG artwork to C64 multicolor/hires bitmap data")
+    p_image.add_argument("input", help="Input image (PNG/JPG)")
+    p_image.add_argument("--out", "-o", default=".",
+                         help="Output directory (default: current directory)")
+    p_image.add_argument("--name",
+                         help="Output basename (default: input filename stem)")
+    p_image.add_argument("--mode", choices=["multicolor", "hires"],
+                         default="multicolor",
+                         help="Bitmap mode (default: multicolor)")
+    p_image.add_argument("--crop", nargs="+", metavar="X0,Y0,X1,Y1",
+                         help="Crop box in source pixels, e.g. 72,71,2232,1657")
+    p_image.add_argument("--bg", type=int, default=0,
+                         help="Global background colour 0-15 for multicolor "
+                              "(default: 0/black)")
+    p_image.add_argument("--dither", choices=["ordered", "none"],
+                         default="ordered",
+                         help="Dither mode (default: ordered Bayer)")
+    p_image.add_argument("--dither-strength", type=float, default=70.0,
+                         help="Ordered-dither strength (default: 70)")
+    p_image.add_argument("--no-detail-mask", action="store_true",
+                         help="Dither edges/text too (disable detail mask)")
+    p_image.add_argument("--saturation", type=float, default=1.0,
+                         help="Saturation multiplier before quantising")
+    p_image.add_argument("--contrast", type=float, default=1.0,
+                         help="Contrast multiplier before quantising")
+    p_image.add_argument("--format", choices=["bin", "inc", "both"],
+                         default="bin",
+                         help="Data output format (default: bin)")
+    p_image.add_argument("--preview-scale", type=int, default=3,
+                         help="Nearest-neighbour preview scale (default: 3)")
+
     p_flags = sub.add_parser(
         "flags",
         help="Manage TheC64 filename flags on media files "
@@ -227,6 +260,8 @@ def main() -> None:
         case "audio":
             cmd_audio(args.project, args.scene, args.out, args.duration,
                       not args.no_analyze)
+        case "image":
+            cmd_image(args)
         case "flags":
             cmd_flags(args)
         case "cjm":
@@ -247,6 +282,10 @@ def cmd_doctor() -> None:
         "VICE (x64)": _check_binary("x64", "-help"),
         "c1541": _check_binary("c1541", "-help"),
     }
+    optional = {
+        "Pillow (image)": _check_module("PIL"),
+        "numpy (image)": _check_module("numpy"),
+    }
     print("C64DevKit Doctor")
     print("=" * 40)
     all_ok = True
@@ -256,11 +295,17 @@ def cmd_doctor() -> None:
         print(f"  {name:.<20} {status:.<8} {version}")
         if not result:
             all_ok = False
+    for name, result in optional.items():
+        status = "OK" if result else "MISSING"
+        version = "optional (c64devk image)" if result else "pip install pillow numpy"
+        print(f"  {name:.<20} {status:.<8} {version}")
     print()
     if all_ok:
         print("All dependencies found.")
     else:
         print("Some dependencies are missing. Install them before building.")
+    if not all(optional.values()):
+        print("Image conversion needs Pillow and numpy: pip install pillow numpy")
     print(f"Framework dir: {get_framework_dir()}")
 
 
@@ -775,6 +820,48 @@ def cmd_audio(project_path: str, scene: str, out_path: str,
         sys.exit(1)
 
 
+def cmd_image(args: argparse.Namespace) -> None:
+    """Convert a PNG/JPG image to C64 multicolor/hires bitmap data."""
+    try:
+        from . import bitmap
+    except ImportError:
+        print("Error: c64devk image needs Pillow and numpy: "
+              "pip install pillow numpy", file=sys.stderr)
+        sys.exit(1)
+
+    try:
+        crop = bitmap.parse_crop(args.crop) if args.crop else None
+        result = bitmap.convert_image(
+            args.input,
+            mode=args.mode,
+            crop=crop,
+            background=args.bg,
+            dither=args.dither,
+            dither_strength=args.dither_strength,
+            detail_mask=not args.no_detail_mask,
+            saturation=args.saturation,
+            contrast=args.contrast,
+        )
+        name = args.name or Path(args.input).stem
+        written = bitmap.save_outputs(
+            result, args.out, name, formats=args.format,
+            preview_scale=args.preview_scale)
+    except bitmap.BitmapError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    print(f"Converted {args.input} -> {result.mode} "
+          f"{result.width}x{result.height} "
+          f"({result.physical_width}x{result.height} physical)")
+    print(f"  cells: {bitmap.CELLS_W * bitmap.CELLS_H}, "
+          f"max colours/cell: {result.max_colors_per_cell}, "
+          f"full cells: {result.full_cells}")
+    print(f"  palette used: {', '.join(str(c) for c in result.colors_used)}")
+    for key in ("bitmap", "screen", "color", "inc", "preview"):
+        if key in written:
+            print(f"  {key}: {written[key]}")
+
+
 def cmd_setup() -> None:
     """Install and configure all dependencies interactively."""
     from .config import get_framework_dir
@@ -795,6 +882,14 @@ def cmd_setup() -> None:
             print("  PyYAML: installed")
         except ImportError:
             print("  PyYAML: FAILED — run: pip install pyyaml")
+    for display, module, package in (
+            ("Pillow (image)", "PIL", "pillow"),
+            ("numpy (image)", "numpy", "numpy")):
+        try:
+            __import__(module)
+            print(f"  {display}: installed")
+        except ImportError:
+            print(f"  {display}: optional — pip install {package}")
 
     # 2. ACME
     print("\n--- ACME assembler ---")
@@ -920,6 +1015,11 @@ def _install_acme() -> bool:
         shutil.rmtree(tmpdir, ignore_errors=True)
 
     return False
+
+
+def _check_module(name: str) -> bool:
+    import importlib.util
+    return importlib.util.find_spec(name) is not None
 
 
 def _check_binary(name: str, version_arg: str) -> str | None:

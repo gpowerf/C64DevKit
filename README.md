@@ -19,6 +19,7 @@ $ c64devk clean    # removes output/
 | ACME 0.96+ | 6502 cross-assembler | `sudo apt install acme` or compile from [GitHub](https://github.com/jan0sch/acme-crossassembler) |
 | VICE | C64 emulator | `sudo apt install vice` (provides `x64sc`) |
 | PyYAML | YAML parser | `pip install pyyaml` (may already be installed) |
+| Pillow + numpy | Image conversion (`c64devk image`, optional) | `pip install pillow numpy` |
 
 Run `c64devk doctor` to check that all dependencies are found.
 
@@ -112,11 +113,53 @@ mygame/
 │   └── archive/           # Completed changes (dated)
 ├── CHANGELOG.md           # History (entries prepended by change archive)
 ├── assets/                # Binary assets
-│   └── sprites/           # .spr files (raw 64-byte sprite data)
+│   ├── sprites/           # .spr files (raw 64-byte sprite data)
+│   └── images/            # Source artwork for `c64devk image`
 └── output/                # Generated files (safe to gitignore)
     ├── src/               # Generated .acme assembly
     └── build/             # Compiled .prg file
 ```
+
+## Image conversion (`c64devk image`)
+
+Convert PNG/JPG artwork into C64 bitmap-mode data tables with optional
+ordered dithering and a detail mask (dither is strong in smooth gradients
+and attenuated around edges/text):
+
+```bash
+c64devk image cover.jpg --out assets/bitmaps --name splash \
+    --mode multicolor --crop 72,71,2232,1657 \
+    --saturation 1.25 --contrast 1.1 --format both
+```
+
+| Option | Description |
+|---|---|
+| `--mode multicolor\|hires` | Multicolor: 160×200 fat pixels (320×200 physical), black/global background + ≤3 colours per 8×8 cell. Hires: 320×200, 2 colours per cell. |
+| `--crop X0,Y0,X1,Y1` | Crop the source image (comma-separated or space-separated ints) before scaling. |
+| `--bg N` | Global background colour 0–15 for multicolor (default 0/black). |
+| `--dither ordered\|none` | 8×8 Bayer ordered dither or flat nearest-colour (default ordered). |
+| `--dither-strength F` | Dither strength (default 70; `0` = no dither). |
+| `--no-detail-mask` | Apply dither everywhere, including edges/text. |
+| `--saturation F`, `--contrast F` | Colour pre-adjustments (default 1.0). |
+| `--format bin\|inc\|both` | Binary tables and/or an ACME include (default `bin`). |
+| `--preview-scale N` | Nearest-neighbour preview scale (default 3). |
+
+Outputs use the `--name` basename (default: input filename stem):
+
+- `<name>_bitmap.bin` — 8000 bytes, cell-major bitmap.
+- `<name>_screen.bin` — 1000 bytes, screen RAM attributes.
+- `<name>_color.bin` — 1000 bytes, colour RAM (multicolor only).
+- `<name>.inc` — ACME include with `<name>_bitmap`, `<name>_screen` and
+  (multicolor) `<name>_color` labels.
+- `<name>_preview.png` — native-resolution preview (scaled).
+
+Multicolor pair mapping: `00` = global background (`$D021`), `01` =
+screen RAM high nibble, `10` = screen RAM low nibble, `11` = colour RAM
+low nibble. Set both BMM (`$D011` bit 5) and MCM (`$D016` bit 4). Hires
+bitmap mapping: bit `1` = screen high nibble (foreground), bit `0` =
+screen low nibble (background); set BMM and clear MCM. Placing the tables
+in memory and switching VIC modes still happen in routines (automatic
+spec/codegen placement is a future phase).
 
 ## Spec language overview
 
