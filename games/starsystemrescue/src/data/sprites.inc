@@ -1,0 +1,283 @@
+.segment "SPRITES"
+; sprites.inc — 8 hires 24x21 slot sprites plus extra animation blocks (64 bytes each), loaded at $2000
+; VIC pointers $80-$87: 0 player, 1 shot, 2 patrol, 3 fighter A, 4 fighter B, 5 pod A, 6 pod B, 7 enemy shot
+; Extra blocks: $88-$8A formation frames 1-3, $8B single-fighter wings-down frame
+; Sprite 0: player
+    .byte $00, $18, $00
+    .byte $00, $18, $00
+    .byte $00, $3C, $00
+    .byte $00, $E7, $00
+    .byte $01, $C3, $80
+    .byte $03, $00, $C0
+    .byte $0F, $FF, $F0
+    .byte $3B, $E7, $DC
+    .byte $7F, $FF, $FE
+    .byte $EF, $66, $F7
+    .byte $FF, $FF, $FF
+    .byte $77, $E7, $EE
+    .byte $3F, $FF, $FC
+    .byte $0F, $00, $F0
+    .byte $03, $FF, $C0
+    .byte $01, $E7, $80
+    .byte $01, $7E, $80
+    .byte $06, $18, $60
+    .byte $04, $18, $20
+    .byte $0C, $3C, $30
+    .byte $1C, $3C, $38
+    .byte $00
+; Sprite 1: shot
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $3C, $00
+    .byte $00, $7E, $00
+    .byte $00, $FF, $00
+    .byte $00, $FF, $00
+    .byte $00, $7E, $00
+    .byte $00, $3C, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00
+; Sprite 2: patrol
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $1F, $FF, $F8
+    .byte $33, $FF, $CC
+    .byte $37, $3C, $EC
+    .byte $3F, $DB, $FC
+    .byte $33, $DB, $CC
+    .byte $33, $DB, $CC
+    .byte $3F, $DB, $FC
+    .byte $37, $3C, $EC
+    .byte $33, $FF, $CC
+    .byte $1F, $FF, $F8
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00
+; Sprite 3: fighter frame 1 — wings up (pointer $83)
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $0C, $18, $30
+    .byte $07, $24, $E0
+    .byte $07, $E7, $E0
+    .byte $03, $FF, $C0
+    .byte $01, $FF, $80
+    .byte $00, $7E, $00
+    .byte $00, $3C, $00
+    .byte $00, $7E, $00
+    .byte $00, $DB, $00
+    .byte $00, $C3, $00
+    .byte $00, $42, $00
+    .byte $00, $42, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00
+; Sprite 4: fighter frame 2 — wings mid (pointer $84)
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $18, $00
+    .byte $00, $24, $00
+    .byte $01, $E7, $80
+    .byte $03, $FF, $C0
+    .byte $07, $FF, $E0
+    .byte $0F, $FF, $F0
+    .byte $08, $3C, $10
+    .byte $00, $7E, $00
+    .byte $00, $DB, $00
+    .byte $00, $C3, $00
+    .byte $00, $42, $00
+    .byte $00, $42, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00
+; Sprite 5: pod
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $FF, $00
+    .byte $03, $FF, $C0
+    .byte $03, $3C, $C0
+    .byte $03, $7E, $C0
+    .byte $03, $7E, $C0
+    .byte $03, $7E, $C0
+    .byte $03, $7E, $C0
+    .byte $03, $3C, $C0
+    .byte $03, $FF, $C0
+    .byte $00, $FF, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00
+; Sprite 6: pod
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $FF, $00
+    .byte $03, $FF, $C0
+    .byte $03, $3C, $C0
+    .byte $03, $7E, $C0
+    .byte $03, $7E, $C0
+    .byte $03, $7E, $C0
+    .byte $03, $7E, $C0
+    .byte $03, $3C, $C0
+    .byte $03, $FF, $C0
+    .byte $00, $FF, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00
+; Sprite 7: eshot
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $3C, $00
+    .byte $00, $7E, $00
+    .byte $00, $3C, $00
+    .byte $00, $3C, $00
+    .byte $00, $3C, $00
+    .byte $00, $3C, $00
+    .byte $00, $7E, $00
+    .byte $00, $3C, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00
+; Formation frame 1: left/bottom up, right/top down (pointer $88, at $2200)
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $30
+    .byte $00, $00, $30
+    .byte $00, $00, $48
+    .byte $00, $00, $78
+    .byte $00, $00, $FC
+    .byte $6D, $81, $FE
+    .byte $7F, $82, $49
+    .byte $3F, $00, $00
+    .byte $1E, $00, $00
+    .byte $0C, $00, $00
+    .byte $12, $00, $00
+    .byte $12, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00
+
+; Formation frame 2: both mid (pointer $89, at $2240)
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $30
+    .byte $00, $00, $30
+    .byte $00, $00, $48
+    .byte $00, $00, $FC
+    .byte $00, $01, $FE
+    .byte $0C, $00, $48
+    .byte $0C, $00, $48
+    .byte $12, $00, $00
+    .byte $3F, $00, $00
+    .byte $7F, $80, $00
+    .byte $12, $00, $00
+    .byte $12, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00
+
+; Formation frame 3: left/bottom down, right/top up (pointer $8A, at $2280)
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $01, $B6
+    .byte $00, $01, $FE
+    .byte $00, $00, $FC
+    .byte $00, $00, $78
+    .byte $00, $00, $30
+    .byte $0C, $00, $48
+    .byte $0C, $00, $48
+    .byte $12, $00, $00
+    .byte $1E, $00, $00
+    .byte $3F, $00, $00
+    .byte $7F, $80, $00
+    .byte $92, $40, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00
+
+; Fighter frame 3 — wings down (pointer $8B, at $22C0)
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $18, $00
+    .byte $00, $24, $00
+    .byte $00, $E7, $00
+    .byte $01, $FF, $80
+    .byte $03, $FF, $C0
+    .byte $07, $FF, $E0
+    .byte $07, $3C, $E0
+    .byte $0C, $7E, $30
+    .byte $0C, $DB, $30
+    .byte $08, $C3, $10
+    .byte $08, $42, $10
+    .byte $00, $42, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00, $00, $00
+    .byte $00

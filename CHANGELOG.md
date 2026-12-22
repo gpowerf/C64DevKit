@@ -17,6 +17,69 @@ hashes link each entry back to the git record.
 
 ---
 
+## 2026-12-22 · starsystemrescue: Landing HUD wording (Feature A)
+
+- **What:** renamed the player-facing progression label from `LV nn` to
+  `LANDING nn` and the completion banner from `LEVEL nn` to `LANDING nn`.
+  The Landing counter starts at `LANDING 00` and displays internal
+  `level - 1`; internal `level` stays 1-based. A full-cargo landing draws
+  the banner before incrementing `level`, so it shows the landing just
+  completed, then the HUD advances to the next Landing. Updated
+  `src/data/screens.inc`, `src/hud.asm`, `src/rescue.asm`, `spec.md`,
+  `README.md` and `TESTING.md`.
+- **Why:** "Level" suggested landing frequently was the objective; the
+  counter is actually the landing/difficulty stage, and the banner should
+  make clear which landing was completed.
+- **Verification:** `make clean && make` clean; headless VICE showed the
+  play HUD as `LANDING 00` at level 1.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-22 · starsystemrescue: clean splash-to-game load transition
+
+- **What:** blanked the display in `src/splash.asm` before KERNAL `LOAD`
+  (`$D011=$0B`, `$D016=$C8`), because the game loads over `$0801–$6FFF`
+  and overwrote the splash bitmap at `$2000–$3F3F` during loading. In
+  `src/main.asm`, leave splash multicolor bitmap mode and blank the
+  display before copying the charset over `$2800–$2FFF`, then clear
+  screen and colour RAM before enabling display. Updated `README.md` and
+  `TESTING.md`.
+- **Why:** the splash visibly corrupted into weird colours while the game
+  loaded and initialised.
+- **Verification:** headless VICE captures show a clean black screen
+  during load and the story intro after loading.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-22 · starsystemrescue: boot splash + .d64 distribution
+
+- **What:** added a boot splash loader PRG (`src/splash.asm`,
+  `splash.cfg`, generated `src/data/splash.inc` via
+  `tools/generate_splash.py` using framework `c64devk image`) that
+  displays `reference/CoverArt.jpeg` as a full-screen 160×200 fat /
+  320×200 physical multicolor bitmap (black background, ≤3 extra colours
+  per cell, detail-masked ordered dither), waits 250 PAL frames (~5 s) or
+  a Fire/Space rising edge, then KERNAL-loads `STARSYSTEMRESCUE` from
+  drive 8 (SA 1) and returns through a `$C000` trampoline (pushed
+  `$BFFF` for RTS +1) to game entry `$080D`. Makefile now builds
+  `build/splash.prg` and `build/starsystemrescue.d64` with `c1541`
+  (`SPLASH` first, `STARSYSTEMRESCUE` second, lowercase write names for
+  standard CBM uppercase directory names); `run` launches the game PRG
+  and new `run-splash` boots the disk with warp. Load failure shows a
+  red border and waits for Fire to retry. Game memory map/code unchanged.
+- **Why:** distribute a single `.d64` with a painted cover-art splash
+  instead of raw PRGs, while keeping the standalone game PRG usable.
+- **Verification:** `make clean && make` builds game PRG (26,625 bytes),
+  splash PRG (16,145 bytes) and d64 (`SPLASH` 64 blocks first,
+  `STARSYSTEMRESCUE` 105 blocks second). Headless VICE screenshots match
+  `reference/splash_final_preview.png`, and both splash-PRG-plus-d64 and
+  authentic `.d64` disk autostart reach the story intro after timeout.
+- **Commits:** (this change set)
+
+---
+
 ## 2026-12-22 · framework: bitmap image conversion (`c64devk image`)
 
 - **What:** added `c64devk/bitmap.py` and the `c64devk image` CLI command
@@ -117,6 +180,573 @@ hashes link each entry back to the git record.
   change-lifecycle tests (slug validation, scaffolding, task counting,
   proposal parsing, force/incomplete archive, changelog prepend ordering,
   CLI new/list/show/archive and new-project scaffolding).
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-21 · starsystemrescue: staggered opposite-phase formation fighters
+
+- **What:** double-fighter formations now render two staggered 10×10
+  mini-fighters (new small-fighter art) side by side at X offsets 0 and
+  14, with the left/bottom fighter at Y offset 8 and the right/top
+  fighter at Y offset 3 (5 px stagger). The pair flaps in opposite phase
+  across three combined animation blocks `$88–$8A`
+  (`$88` left up/right down, `$89` both mid, `$8A` left down/right up,
+  then back through `$89`), ping-ponged every 4 frames like the single
+  fighter; the single wing-down frame moved to `$8B`. Formations now use
+  the same `0, −1, −2, −1` flap bounce `fx_bounce_tbl` as single
+  fighters, and both formation collision boxes follow the bounced Y at
+  their staggered offsets. Extended `SPRITES` to `$2000–$22FF` (12
+  blocks), shifted `DATA` to `$2300–$255D`, and updated
+  `src/data/sprites.inc`, `src/enemies.asm`, `src/player.asm`,
+  `src/zeropage.inc`, `starsystemrescue.cfg`, `spec.md`
+  §5/§8/§12/§14, `README.md`, `TESTING.md` and this changelog.
+- **Why:** the smaller 10×10 mini-fighter needed a staggered formation so
+  the pair reads as a coordinated two-ship element while staying within
+  one hardware sprite; opposite-phase flapping and the downstroke bounce
+  make the formation feel alive like the larger single fighter.
+- **Verification:** `make clean && make` clean; linker map `SPRITES`
+  `$2000–$22FF`, `DATA` `$2300–$255D`, `CODE` ends `$1E3D`, `ZEROPAGE`
+  `$0002–$0088`. Headless VICE monitor at `fx_anim_done`/`main_loop`:
+  formation pointer cycle `$88 → $89 → $8A → $89` with `fx_bounce`
+  `0 → 1 → 2 → 1` and rendered sprite Y `150 → 149 → 148 → 149`;
+  single cycle `$83 → $84 → $8B → $84` with the same bounce. Shot tests
+  at bounce 0 hit the right/top box alone (X174–184/Y103–113) and the
+  left/bottom box alone (X160–170/Y108–118), each awarding BCD 180, and
+  a lower shot hit at bounce 0 but missed at bounce 2 when boxes shifted
+  up 2 px.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-20 · starsystemrescue: post-21 formation ramp + formation fire readiness
+
+- **What:** double-fighter formation spawn chance now rises from 1-in-4
+  (levels 10–21) to 1-in-2 (level 22 onward). Formation spawns now start
+  with `fx_fire_tmr=0` instead of 90, so a formation is ready to fire as
+  it crosses above the player; after firing it still resets the cooldown
+  to 90. Updated `src/enemies.asm`, `spec.md` §8/§9/criteria 17/23,
+  `README.md`, `TESTING.md` and this changelog.
+- **Why:** level 21+ lacked high-level pressure, and formations were
+  missing their single firing pass because the 90-frame spawn cooldown
+  outlasted the ~55–60 frames needed to reach a centred player at
+  `$0300` speed. Ready-on-spawn fire lets them shoot when they cross
+  directly above the player; 1-in-2 doubles from level 22 raises the
+  late-game density.
+- **Verification:** `make clean && make` clean; linker map `CODE` ends
+  `$1E2D`, `ZEROPAGE` `$0002–$0088`. Headless VICE monitor spawn tests:
+  level 21/seed 64 (`$3A & 3 == 2`) single vs level 22/seed 64 double;
+  every spawned formation had `fx_fire_tmr=0`. Crossing test at level 22
+  (`fx_x=-24`, speed `$0300`, `fx_y=40`, player `x=160,y=130`) fired at
+  `x=150` with `es_active=1`, `es_x=150`, `es_y=53`, `fx_fire_tmr=90`.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-20 · starsystemrescue: fighter wing-down bounce
+
+- **What:** single fighters now bounce upward with the downstroke of the
+  wing-flap cycle. Added `fx_bounce` (2 zero-page bytes) and a
+  `fx_bounce_tbl` (`0, 1, 2, 1`) parallel to the ping-pong frame table
+  `$83, $84, $89, $84`; `fx_write` subtracts the bounce from rendered
+  `fx_y` (so the wings-down frame `$89` sits 2 px higher), `check_fighter_hit`
+  subtracts the same offset so the collision box tracks the sprite, and
+  double-fighter formations stay at a fixed Y. Spawn resets `fx_bounce=0`.
+  Updated `spec.md` §5/§8/criterion 22, `README.md`, `TESTING.md` and this
+  changelog.
+- **Why:** the user asked for a small 1–2 px upward bounce on the
+  wings-down pose so the downstroke reads as pushing the fighter upward.
+- **Verification:** `make clean && make` clean; linker map `ZEROPAGE`
+  `$0002–$0088`, `CODE` ends `$1E1F`, `DATA` `$2280–$24DD` unchanged;
+  headless VICE monitor confirmed `fx_bounce` `0→1→2→1` and sprite 3
+  `$D007` `150→149→148→149` in lockstep with pointers
+  `$83→$84→$89→$84`.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-20 · starsystemrescue: demon-hybrid fighter with 3-frame wing-flap ping-pong
+
+- **What:** replaced the fighter art with the supplied 16×12 green
+  demon-hybrid design in three frames: `$83` wings up, `$84` wings mid,
+  and new block `$89` (at `$2240`) wings down. `fx_write` now selects
+  from a ping-pong table `$83,$84,$89,$84` using `(frame_ctr >> 2) & 3`
+  (4-frame cadence, 16-frame wingbeat cycle); formations remain `$88`.
+  Added the extra 64-byte block to the `SPRITES` segment and shifted the
+  `DATA` segment from `$2240` to `$2280` in `starsystemrescue.cfg`.
+  Updated `spec.md` §5/§8/§12/§14, `README.md`, `TESTING.md` and this
+  changelog.
+- **Why:** the user supplied a new 16×12 demon-hybrid fighter design plus
+  three reference poses (wings up, mid, down) and asked to replace the
+  fighter art and animate it smoothly.
+- **Verification:** `make clean && make` clean; linker map confirmed
+  SPRITES `$2000–$227F`, DATA `$2280–$24DD`, BITMAP `$3680–$3F3F` with
+  no overlap; headless VICE monitor confirmed single-fighter pointer
+  cycle `$83 → $84 → $89 → $84` every 4 frames and formation pointer
+  stayed `$88`; still 8 hardware sprites.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-20 · starsystemrescue: winged insect fighter design with wing-flap animation
+
+- **What:** replaced the 16×12 fighter art in `src/data/sprites.inc` with
+  the supplied green winged-insect design as two 16×12 wing-flap frames:
+  block `$83` (frame A, wings spread) and block `$84` (frame B, wings
+  raised). Added pointer-swap animation in `src/enemies.asm` (`fx_write`)
+  that alternates single-fighter slot pointers `$83`/`$84` every 8 frames
+  from `frame_ctr` bit 3, leaving double-fighter formations on block
+  `$88`. Updated `spec.md` §5/§8/§14, `README.md`, `TESTING.md` and
+  `CHANGELOG.md`.
+- **Why:** the user supplied a 16×12 green insect design grid and an
+  animation reference, asking for the fighter sprites to use that design
+  and flap like the reference.
+- **Verification:** `make clean && make` clean; sprite blocks extracted
+  from the design, centered at fighter cell cols 4–19/rows 5–16; headless
+  VICE confirmed single-fighter pointers toggle `$83`↔`$84` every 8
+  frames while formation pointer stays `$88`; still 9 blocks in
+  `$2000–$223F` and 8 hardware sprites.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-20 · starsystemrescue: landing requires all legs on the platform
+
+- **What:** corrected the landing X bounds to **141–227**
+  (`LAND_X_MIN=141`, `LAND_X_MAX=227`) so all three landing legs (sprite
+  columns 3–20, rows 17–20) are fully on the platform deck (pixel columns
+  144–247), while the rest of the hull may overhang slightly. Updated
+  `src/zeropage.inc`, `spec.md` §7/§14/Appendix A, `README.md` and
+  `TESTING.md`.
+- **Why:** the generous "any hull overlap" tuning (121–247) was too loose;
+  the user clarified the ship's little legs have to fully be on the
+  platform.
+- **Verification:** `make clean && make` clean; headless VICE confirmed
+  X=142/226/196 enter LANDING (fuel 100), while X=140/228/296/0 enter
+  DEATH (lives 3→2, fuel unchanged at 60).
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-20 · starsystemrescue: generous platform landing overlap for testing
+
+- **What:** widened the landing X bounds to **121–247**
+  (`LAND_X_MIN=121`, `LAND_X_MAX=247`) so any overlap of the 24 px ship
+  hull with the platform deck (pixel columns 144–247) counts as a landing.
+  Updated `src/zeropage.inc`, `spec.md` §7/§14/Appendix A, `README.md`
+  and `TESTING.md`.
+- **Why:** the user asked for generous landing bounds while testing the
+  new ship design, instead of requiring the whole hull to sit on the deck.
+- **Verification:** `make clean && make` clean; headless VICE confirmed
+  X=122/246/196 enter LANDING (fuel 100), while X=120/248/296/0 enter
+  DEATH (lives 3→2, fuel unchanged at 60).
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-20 · starsystemrescue: new full-width 24×21 player ship sprite
+
+- **What:** replaced sprite 0 in `src/data/sprites.inc` with the supplied
+  24×21 three-legged design (white hires silhouette, 63 bytes + pad). The
+  new hull uses the full 24 px width (sprite columns 0–23), so landing
+  bounds returned to `LAND_X_MIN=144`, `LAND_X_MAX=224` to keep the
+  visible hull wholly on the platform deck (pixel columns 144–247).
+  Updated `spec.md` §7/§14/Appendix A, `README.md` and `TESTING.md`.
+- **Why:** the user supplied a pixel-grid PNG of a new ship and asked to
+  add it in; the wider opaque hull also required realigning the platform
+  landing bounds with the visible hull.
+- **Verification:** `make clean && make` clean; extracted sprite bytes
+  match the 24×21 grid cell-for-cell; headless VICE confirmed X=144/224/196
+  enter LANDING (fuel 100) and X=142/226/296/0 enter DEATH (lives 3→2,
+  fuel unchanged at 60).
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-20 · starsystemrescue: loosen platform landing bounds to visible hull
+
+- **What:** widened the platform landing X bounds from 144–224 to
+  **139–227** (`LAND_X_MIN=139`, `LAND_X_MAX=227`) so they measure the
+  ship's 16 px opaque hull (sprite columns 5–20) rather than the full
+  24 px sprite cell including transparent side margins. Updated
+  `src/zeropage.inc`, `spec.md` §7/§14/Appendix A, `README.md` and
+  `TESTING.md`.
+- **Why:** the bug report noted landings were a little too strict,
+  especially at the left edge, where the ship could visually rest on the
+  platform yet still die because of the 5 px transparent left margin.
+- **Verification:** `make clean && make` clean; headless VICE monitor with
+  `input_state=DOWN` at Y=155 confirmed X=140/226 (edges of reachable even
+  range) and X=144/224/196 land, while X=138/228/296/0 still lose a life
+  (3→2, fuel unchanged at 60).
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-20 · starsystemrescue: land only on the platform
+
+- **What:** added horizontal platform bounds (`LAND_X_MIN=144`,
+  `LAND_X_MAX=224`) to the landing trigger in `src/player.asm`: the 24 px
+  ship must be wholly over the light-grey platform deck (pixel columns
+  144–247) when descending at the landing line. Pressing down at the
+  landing line outside that X range now takes the missed-approach branch
+  and calls `lose_life` (death/respawn) without starting a landing, refilling
+  fuel or completing the level. Updated `spec.md` §4/§7/§14/Appendix A,
+  `README.md` and `TESTING.md` (acceptance criterion 20).
+- **Why:** the vertical landing spot was already correct, but the ship
+  could previously land anywhere along the bottom at row 176; the user
+  asked for landings to succeed only over the base platform, with a life
+  lost for attempts anywhere else on the horizontal axis.
+- **Verification:** `make clean && make` clean; headless VICE monitor drove
+  `input_state=DOWN` at Y=155: X=144/224/196 entered LANDING with fuel
+  refilled to 100, while X=142/226/296/0 entered DEATH, lives 3→2, fuel
+  unchanged at 60, and Y=153 did not trigger landing.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-20 · starsystemrescue: shoreline swash washes in and out
+
+- **What:** reworked the top ocean row in `tools/generate_background.py` into
+  a phase-driven swash cycle (`SWASH = [0.05,0.32,0.72,1.0,0.94,0.70,0.40,
+  0.16]`): waterline/foam lacy edge washes up onto the shore over phases
+  0–3 and recedes over 4–7; land renders blue with a dark-grey wet shore
+  band that grows as water pulls back and white foam remnants left on wet
+  shore; leading foam has a solid edge plus lacy holes; trailing foam flecks
+  remain on the water; deep water keeps rolling swells and adds sparse
+  horizontal ripple dashes. Platform/lab waterline is clamped ≥ rel y 5.0
+  for a clear land margin. Shore colour-RAM accent swaps white during active
+  swash (`swash_local > 0.25`) and light blue in calm/receded phases.
+  Regenerated `src/data/background.inc`/preview; updated `spec.md`
+  §4/§14, `README.md`, `TESTING.md` and
+  `FEATURES/multicolor-bitmap-background.md`.
+- **Why:** the previous shoreline was a static wavy edge with waves sliding
+  past; the user supplied a Pixel Beach Wave Loop GIF and asked for waves
+  washing in and out from the shore like real pixel-art surf.
+- **Verification:** `make clean && make` clean; quantized previews for
+  phases 0–7 show the foam edge advancing to peak wash-in at phase 3 and
+  receding to a dark wet shore band with foam remnants; headless VICE
+  confirmed phase-0/7 bitmaps and attrs match generator tables, shore accent
+  counts follow the swash rule (phases 0/7: 0 white / 20 light blue; phase
+  3: 20 white / 0 light blue across the 20 shore cells), and light/phase
+  timing unchanged.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-20 · starsystemrescue: wavy coastline; platform set back from shore
+
+- **What:** added `shore_line(x, ph)` to `tools/generate_background.py` and
+  rebuilt the top ocean row as a land/shore strip: blue land fills down to a
+  two-wave undulating shoreline with a dark-grey rocky edge; under the
+  platform/lab x-range the waterline is clamped to at least 5.0 fat px from
+  the band top, leaving a clear land margin beneath the platform deck and
+  foundation. Row-4 shore cells now use palette black/blue/dark-grey/accent
+  (screen attr `(BLUE<<4)|DARK_GREY`, accent from colour RAM swapped between
+  white foam and light blue). Foam follows the wavy waterline and surf
+  below; deep rows remain black/blue/cyan/light-blue. Regenerated
+  `src/data/background.inc` and preview; updated `spec.md` §4/§14,
+  `README.md`, `TESTING.md` and `FEATURES/multicolor-bitmap-background.md`.
+- **Why:** the ocean met the land/platform in a harsh straight horizontal
+  line and sat flush against the base/platform, looking ugly. The user asked
+  for the base/platform to be a little away from the shore so the platform
+  is clear and for the sea not to finish in a straight line.
+- **Verification:** `make clean && make` clean; regenerated preview shows
+  the wavy dark-grey shoreline with blue land and a clear platform/lab
+  margin; headless VICE confirmed phase-7/phase-0 bitmap and screen attrs
+  matched generator tables, shore accents included white and light-blue
+  cells (phase 7: 4 white / 16 light blue across 20 shore cells), light
+  nibbles 0/8/8, and phase tick still every 4 frames.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-20 · starsystemrescue: 8-phase surf ocean with foam palette swaps
+
+- **What:** replaced the 4-phase sideways-sliding ocean with an 8-phase surf
+  loop in `tools/generate_background.py`: primary swells roll upward toward
+  the shore (8-px vertical period, 1 fat px/phase) with undulating crests;
+  breaking crests on the top ocean row become whitecap foam. Ocean cells are
+  split into shore (row 22 outside the platform) and deep zones: shore cells
+  use palette codes `00`=black, `01`=blue, `10`=cyan, `11`=accent, where
+  per-phase ocean colour-RAM tables swap the accent between white (breaking
+  foam) and light blue; deep rows stay black/blue/cyan/light-blue. Added
+  per-phase 120-byte ocean screen/colour attribute tables and pointers,
+  `copy_120`/`apply_ocean_attrs` in `background.asm`, and changed the phase
+  tick to every 4 frames over 8 phases (`frame_ctr >> 2 & 7`). Expanded the
+  `BGDATA` window to `$4000–$6FFF` (data ends `$67FD`) and updated
+  `spec.md` §4/§12/§14, `README.md`, `TESTING.md` and
+  `FEATURES/multicolor-bitmap-background.md`. Light blink/pulse sequences
+  repeat the 4-step pattern across 8 phases to preserve timing.
+- **Why:** the previous 4-phase ocean read as thin lines sliding sideways and
+  was not visually pleasing; the user asked whether C64 colour-swapping
+  tricks could make it look like waves hitting the shore. Cell attributes
+  plus per-phase colour-RAM accents give readable upward surf and pulsing
+  white foam without adding raster-split complexity.
+- **Verification:** `make clean && make` clean; generated preview updated
+  with whitecaps along the top ocean row; headless VICE monitor confirmed
+  phase-7 and phase-0 960-byte ocean bitmaps matched generator output at
+  `$3B80`, per-phase ocean screen/colour attrs matched tables (shore row
+  accents included 11 white and 7 light-blue cells), `bg_phase` advanced on
+  4-frame ticks through the 8-phase loop, phase-7 light nibbles were 0/8/8,
+  and the worst phase-tick frame measured 10,513 cycles of the 19,656-cycle
+  PAL frame (~9.1k headroom).
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-20 · starsystemrescue: aimed enemy fire (patrol and twin fighters)
+
+- **What:** patrol ship and level-15+ double-fighter formations now fire
+  only when directly above the player: enemy Y strictly above player Y
+  and enemy shot-origin X within `ENEMY_AIM_TOL` (10 px) of `p_x`, so
+  the downward shot would hit a stationary player. Added `check_aim_x`
+  in `enemies.asm` and `ENEMY_AIM_TOL` in `zeropage.inc`; both firing
+  paths hold a zero cooldown until aligned and the shared enemy-shot
+  slot is free, then reset to 90 on firing. Replaced the patrol's old
+  ±32 px vertical-band check and the formation's unconditional 90-frame
+  timer fire. Updated `spec.md` §8/§9/§14/Appendix A, `README.md` and
+  `TESTING.md`.
+- **Why:** the patrol rarely fired near the player (only inside a
+  ±32 px vertical band, ignoring X) and formations fired on a blind
+  timer, so enemy fire was rarely a threat. The user wanted both to
+  fire when directly above the player to make the danger meaningful.
+- **Verification:** `make clean && make` clean; headless VICE monitor
+  confirmed patrol and formation fire at |ΔX| ≤ 10 and above the
+  player, do not fire at |ΔX| = 11 or when not above, leave their
+  timer at 0 on a miss/slot-busy and fire on the next aligned frame,
+  preserve level gates (formation level 15, singles do not fire), and
+  decrement nonzero timers normally.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-20 · starsystemrescue: ship bounded to playfield (no wrap)
+
+- **What:** player horizontal movement now clamps to the playfield
+  instead of wrapping: `player_move_right` clamps at `SHIP_X_MAX`
+  (`296`, so the 24 px ship sprite stays fully on screen) and
+  `player_move_left` clamps at X=0, matching how pods and the patrol
+  ship are bounded. `SHIP_X_MAX` added to `zeropage.inc`; updated
+  `spec.md` §2/§6/§14/Appendix A, `README.md` and `TESTING.md`.
+- **Why:** the ship wrapped from left to right (and right to left); the
+  user wants it bounded to the playing field exactly like *Seaquest*.
+- **Verification:** `make clean && make` clean; headless VICE monitor
+  at `state_update` confirmed left from X=0 stayed 0 (also 1→0, 2→0),
+  right from X=296 stayed 296 (also 295→296, 294→296), and in-bounds
+  moves still stepped by 2 (0→2 right, 296→294 left).
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-20 · starsystemrescue: multicolor bitmap coast backdrop
+
+- **What:** implemented the planned rows 18–24 multicolor bitmap band:
+  Mount Ávila twin peaks with left-peak tower/antenna, modernist research
+  lab on the right (white/grey frame, dark blue-purple walls, cyan/blue
+  glass, glowing yellow/orange arch window, mast with blinking red
+  beacon), pier-less landing platform with deck at pixel 176 (top of row
+  22), and a 4-phase animated ocean (rows 22–24). Added
+  `tools/generate_background.py` → `src/data/background.inc` and
+  `src/background.asm`: raster IRQ split toggling BMM+MCM (`$D011` bit 5
+  and `$D016` bit 4) for lines 195–250, direct IRQ vector in RAM under
+  KERNAL (`$01=$35`), charset relocated `$3000 → $2800` (`$D018=$1A`),
+  BITMAP segment at `$3680–$3F3F` and BGDATA tables at `$4000–$5149`.
+  Ocean copies are spread over three frames (one 320-byte character row
+  per frame) and lab lights animate via colour-RAM nibbles. Removed the
+  old `draw_earth`/earth glyphs and trimmed the starfield to rows 2–17.
+  Updated `spec.md` §4/§12/§13/§14/Appendix A, `README.md`, `TESTING.md`
+  and `FEATURES/multicolor-bitmap-background.md`.
+- **Why:** replaced the rejected glyph-tile backdrop with the planned
+  multicolor bitmap La Guaira coast scene; VICE verification also showed
+  multicolor bitmap needs both BMM and MCM bits and that C64 bitmap data
+  is cell-major, so the generator and split were built accordingly.
+- **Verification:** `make clean && make` clean; VICE `-VICIIfilter 0
+  -exitscreenshot` captures of intro/title/play/game-over show the band
+  with text/HUD/stars intact; monitor confirmed split IRQs at raster
+  lines 194/251, all four 960-byte ocean phases copied byte-for-byte to
+  `$3B80`, beacon/window colour RAM sequences (2/2/0/0 and 7/1/7/8),
+  ship/platform alignment at Y=155, left-edge collision regression
+  (−24 no hit, −10 hit), and worst PLAY update 6,891 cycles of the
+  19,656-cycle PAL frame (~12.7k headroom).
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-20 · starsystemrescue: left-edge fighter/patrol collision fix
+
+- **What:** all collision-box X coordinates are now shifted by
+  `COLLISION_X_OFFSET` (`+24`, matching the VIC-II sprite origin):
+  player, player shot, pods, enemy shot, patrol, and both single and
+  formation fighter boxes. `check_patrol_hit` now skips only a patrol
+  ship fully off the right edge (`x >= 320`), not negative left-entry
+  positions. Updated `README.md` and `TESTING.md`.
+- **Why:** fighters and the patrol ship spawn at `x=-24` and enter from
+  the left; their boxes used two's-complement negative 16-bit values,
+  which the unsigned `check_boxes` comparisons treated as huge or wrapped
+  values. As a result, partially visible left-edge fighters and patrols
+  could overlap the player sprite without colliding (the pointer-offset
+  regression that previously corrupted shot/patrol pointer writes is
+  already fixed and re-verified in the current build).
+- **Verification:** `make clean && make` clean; headless VICE monitor
+  confirmed a single fighter and formation at `x=-10` kill the player at
+  `x=0` while fully off-screen sprites (`x=-24`, `x=-25`, formation
+  `x=-23`) do not, patrol collides at `x=-10` and not `x=-24`, and
+  normal center/formation-right-half/right-edge collisions still work.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-19 · starsystemrescue: extra life every 25,000 points
+
+- **What:** extra-life threshold changed from every 10,000 to every
+  25,000 points. Threshold is now tracked as a three-byte packed-BCD
+  value `extra_lo`/`extra_mid`/`extra_hi` (starts `$00,$50,$02` =
+  25,000) and incremented by 25,000 in decimal mode, comparing all
+  three score bytes. Updated `spec.md` §10/§14/Appendix A, `README.md`
+  and `TESTING.md`.
+- **Why:** the user found 10,000 too easy (70–80k scores with a poor
+  joystick); 25,000 keeps the Seaquest-style threshold shape but makes
+  extra lives meaningful.
+- **Verification:** `make clean && make` clean; headless VICE monitor
+  confirmed awards at 25,000, 50,000 and 100,000 BCD-boundary crossings
+  with thresholds advancing to 50,000, 75,000 and 125,000, lives cap
+  preserving lives at 5 while still advancing the threshold.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-19 · starsystemrescue: formations from level 10; formation fire from level 15
+
+- **What:** double-fighter formation spawn chance lowered from level 20
+  to level 10; added `fx_fire_tmr` per fighter slot and at level 15+
+  formations fire one downward enemy shot from their centre when the
+  90-frame timer expires (using the shared enemy-shot slot, skipped if
+  occupied). Updated `spec.md` §5/§8/§9/§14, `README.md` and
+  `TESTING.md`; moved a too-far branch in `update_fighters` to the
+  trampoline pattern.
+- **Why:** the user wanted side-by-side fighters earlier and downward
+  fire as an additional level-15 escalation.
+- **Verification:** `make clean && make` clean; headless VICE monitor
+  confirmed level 9 spawns single while level 10 spawns formations on
+  the matching RNG roll, level 14 formations do not fire, level 15
+  formations fire from the centre and reset the timer to 90, and an
+  occupied enemy-shot slot skips the shot without overwriting it.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-19 · starsystemrescue: fix fighter pointer offset clobbering player shot
+
+- **What:** formation pointer writes now target `$07FB,X` (sprite 3/4
+  pointers `$07FB`/`$07FC`) instead of `$07F9,X`, which was sprite 1
+  (player shot) / sprite 2 (patrol). Updated `TESTING.md` row 17.
+- **Why:** spawning a fighter overwrote the player-shot pointer with
+  `$83`/`$88`, making shots render as fighters and also corrupting the
+  patrol pointer for fighter slot 1.
+- **Verification:** rebuild clean; headless VICE showed formation spawn
+  writes fighter pointer `$07FB=$88` while shot pointer `$07F9` stays
+  `$81` and patrol `$07FA` stays `$82`.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-19 · starsystemrescue: level-20 double-fighter formations
+
+- **What:** from level 20 onward, 1-in-4 fighter spawns use a new
+  double-fighter formation sprite (two small fighters side-by-side in
+  one 24×21 hardware sprite, extra art block `$88` at `$2200`), with
+  two 10×10 collision boxes per fighter slot. Touching either half
+  kills the player; a shot hitting either half destroys the formation
+  and awards `2 × fighter_points`. Added `fx_double`, `check_fighter_hit`,
+  spawn-time formation roll/pointer switch, double score in
+  `add_fighter_score`, and moved DATA start to `$2240`; updated
+  `spec.md` §5/§8/§9/§12/§14, `README.md`, `TESTING.md`.
+- **Why:** the difficulty curve plateaued at level 20; paired fighters
+  (the Seaquest-style cheap alternative to sprite multiplexing) make
+  late levels harder to dodge while staying within the 8-hardware-sprite
+  budget.
+- **Verification:** `make clean && make` clean; headless VICE monitor
+  confirmed level 20/seed 1 spawns a formation (`fx_double=1`, pointer
+  `$88`), non-matching seed and level 19 spawn singles (`$83`), a shot
+  on the right half awards 180 BCD (`$80,$01,$00`), and player overlap
+  costs a life.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-19 · starsystemrescue: cargo bar full colour — green → yellow
+
+- **What:** the full-cargo bar colour changed from green (`5`) to
+  yellow (`7`) in `render_cargo`; `spec.md`, `README.md` and
+  `TESTING.md` now describe the yellow state.
+- **Why:** the user preferred yellow over the initial green choice.
+- **Verification:** `make clean && make` clean; headless VICE monitor
+  read colour RAM at row 1 cols 32–37 as `07×6` at `cargo=6`, and
+  `01×6` at `cargo=5` and `cargo=0`.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-19 · starsystemrescue: cargo bar turns green when full
+
+- **What:** `render_cargo` now writes colour RAM for the six cargo cells:
+  green (`5`) when `cargo == CARGO_MAX`, white (`1`) otherwise. Updated
+  `spec.md` §4/§14, `README.md` and `TESTING.md`.
+- **Why:** a full cargo bar looked no different in colour from a
+  partially filled one; green makes the ready-to-land state obvious at
+  a glance alongside the cargo-full sound cue.
+- **Verification:** `make clean && make` clean; headless VICE monitor
+  read colour RAM at row 1 cols 32–37 as `05×6` at `cargo=6`, and
+  `01×6` at `cargo=5` and `cargo=0`.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-19 · starsystemrescue: urgent low-fuel alarm
+
+- **What:** `sfx_fuel_tbl` is now a four-note alternating 1200/800 Hz
+  pulse klaxon (~16 frames) instead of a single 1 kHz beep, still on
+  voice 2 every 50 frames at fuel ≤ 20. Updated `spec.md` §7/§11/§14,
+  `README.md` and `TESTING.md`.
+- **Why:** the single beep did not convey the urgency of the Seaquest
+  low-oxygen alarm; the alternating two-tone klaxon reads as an alarm.
+- **Verification:** `make clean && make` clean; headless VICE monitor
+  showed `fuel=20, fuel_warn_tmr=1` triggering voice 2 `$D407=$D2/$4F`
+  (1200 Hz) then `$37/$35` (800 Hz), ctrl `$41`.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-19 · starsystemrescue: two-colour fuel gauge
+
+- **What:** the 20-cell HUD fuel bar is now split into a red low-fuel
+  zone on the left (4 cells = 0–20 fuel) and green on the right (16
+  cells); `render_fuel` writes matching colour RAM entries. Updated
+  `spec.md` §4/§14, `README.md` and `TESTING.md`.
+- **Why:** a single-colour bar gave no visual read of the low-fuel
+  reserve until the ≤20 flash; the red left section makes the warning
+  zone legible at a glance.
+- **Verification:** `make clean && make` clean; headless VICE monitor
+  showed `fuel=60` → 12 filled cells with colour RAM `02×4` then `05`,
+  `fuel=20` → 4 red cells, `fuel=15` → 3 red cells.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-19 · starsystemrescue: cargo-full sound cue
+
+- **What:** collecting the sixth pod now plays a dedicated three-note
+  high rising cue (`sfx_cargofull_tbl`, C6–E6–G6 pulse on voice 1)
+  instead of the ordinary two-tone pickup blip.
+  `games/starsystemrescue/spec.md` §7/§11/§14, `src/sound.asm`,
+  `src/player.asm`, `README.md` and `TESTING.md` updated together.
+- **Why:** when the cargo bar filled there was no clear audio signal
+  that it was time to return to La Guaira; the player could keep
+  collecting (ignored at 6) without noticing the load was complete.
+- **Verification:** `make clean && make` clean; headless VICE monitor
+  test showed cargo 5→6 triggers `sfx_cargofull_tbl` (voice 1 ctrl
+  `$41`, first note C6 `$9C/$45`) while cargo 4→5 still triggers
+  `sfx_pickup_tbl` (C5 `$CE/$22`).
 - **Commits:** (this change set)
 
 ---
