@@ -91,7 +91,17 @@ def _setup_roms(rom_dir: Path) -> None:
             os.symlink(str(src), str(dst))
 
 
-def launch_headless(prg_path: Path, sound: bool = False) -> subprocess.Popen | None:
+def launch_headless(prg_path: Path, sound: bool = False, display: str | None = None,
+                    extra_args: list[str] | None = None,
+                    use_keybuf: bool = True) -> subprocess.Popen | None:
+    """Launch VICE with the remote monitor enabled.
+
+    `display` selects an isolated X display (e.g. an Xvfb server): the
+    child gets DISPLAY set and never touches the user's desktop.
+    `use_keybuf=False` skips the SYS re-run injection — needed for
+    deterministic QA runs because the queued keybuf SYS can re-enter
+    init at an arbitrary frame (double-run race).
+    """
     vice = find_vice()
     if not vice:
         print("Error: VICE (x64sc) not found", file=sys.stderr)
@@ -103,18 +113,37 @@ def launch_headless(prg_path: Path, sound: bool = False) -> subprocess.Popen | N
     if not (rom_dir / "kernal").exists():
         _setup_roms(rom_dir)
 
-    init_addr = _read_init_from_prg(prg_path)
     sound_args = ["-sound", "-sounddev", "alsa"] if sound else ["+sound"]
     args = [
         vice,
         "-remotemonitor",
         *sound_args,
+        *(extra_args or []),
         "-autostartprgmode", "1",
         "-autostart", str(prg_path),
-        "-keybuf", f"sys{init_addr}\r",
     ]
-    return subprocess.Popen(args, cwd=str(rom_dir), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    if use_keybuf:
+        init_addr = _read_init_from_prg(prg_path)
+        args += ["-keybuf", f"sys{init_addr}\r"]
+    env = None
+    if display:
+        env = dict(os.environ, DISPLAY=display)
+    return subprocess.Popen(args, cwd=str(rom_dir), env=env,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             start_new_session=True)
+
+
+def launch_qa(prg_path: Path, display: str | None = None,
+              sound: bool = False) -> subprocess.Popen | None:
+    """Launch VICE for deterministic QA automation.
+
+    No keybuf SYS injection (avoids the double-run race) and joystick
+    port 2 mapped to the host numpad so XTEST input can drive games.
+    """
+    return launch_headless(prg_path, sound=sound, display=display,
+                           extra_args=["-joydev2", "2", "-keyset",
+                                       "+autostart-delay-random"],
+                           use_keybuf=False)
 
 
 def launch_debug(prg_path: Path) -> subprocess.Popen | None:
@@ -136,15 +165,25 @@ def launch_debug(prg_path: Path) -> subprocess.Popen | None:
 
 
 def parse_symbols(path: Path) -> dict[str, int]:
-    """Parse ACME --symbollist output into {label: address} dict."""
+    """Parse symbol files into {label: address}.
+
+    Accepts both c64devk's ACME-symbollist format
+    (`label = $0c0b`) and VICE label files written by ld65 (`al 000971
+    .main_loop`).  A leading dot in VICE labels is stripped.
+    """
     symbols: dict[str, int] = {}
     if not path.exists():
         return symbols
-    pattern = re.compile(r"^\s*(\S+)\s*=\s*\$([0-9A-Fa-f]+)")
+    acme_pattern = re.compile(r"^\s*(\S+)\s*=\s*\$([0-9A-Fa-f]+)")
+    vice_pattern = re.compile(r"^\s*al\s+(?:C:)?([0-9A-Fa-f]{1,8})\s+\.?(\S+)")
     for line in path.read_text().splitlines():
-        m = pattern.match(line)
+        m = acme_pattern.match(line)
         if m:
             symbols[m.group(1)] = int(m.group(2), 16)
+            continue
+        m = vice_pattern.match(line)
+        if m:
+            symbols[m.group(2)] = int(m.group(1), 16)
     return symbols
 
 
@@ -223,6 +262,13 @@ def _parse_registers(resp: str) -> dict[str, int]:
         for m in _REG_TOKEN_RE.finditer(line):
             vals[m.group(1).upper()] = int(m.group(2), 16)
     return vals
+
+
+def _parse_stopwatch(resp: str) -> int:
+    """Parse `stopwatch` output (`Stopwatch:    2358722`)."""
+    import re as _re
+    m = _re.search(r"Stopwatch:\s*(\d+)", resp)
+    return int(m.group(1)) if m else 0
 
 
 # --- Window capture (visual verification) --------------------------------
@@ -343,7 +389,7 @@ class ViceMonitor:
             except (ConnectionRefusedError, OSError):
                 if self._sock:
                     self._sock.close()
-                time.sleep(0.5)
+                time.sleep(0.05)
         return False
 
     def send(self, cmd: str) -> str:
@@ -356,10 +402,13 @@ class ViceMonitor:
         """Read response from VICE monitor.
 
         VICE appends a prompt '(C:$XXXX) ' without a trailing newline
-        after every response. We read the main response body first,
-        then drain the trailing prompt to keep the socket clean."""
+        after every response.  Stop as soon as the buffer ends with a
+        prompt so small monitor commands do not pay a fixed drain delay;
+        fall back to a short drain for responses without a prompt."""
         if not self._sock:
             return ""
+        import re as _re
+        prompt_end = _re.compile(rb"\(C:\$[0-9a-fA-F]{4}\)\s*$")
         self._sock.settimeout(timeout)
         data = bytearray()
         try:
@@ -369,15 +418,18 @@ class ViceMonitor:
             data.extend(chunk)
         except socket.timeout:
             return ""
-        self._sock.settimeout(0.15)
-        try:
-            while True:
-                chunk = self._sock.recv(4096)
-                if not chunk:
-                    break
-                data.extend(chunk)
-        except (socket.timeout, OSError):
-            pass
+        if not prompt_end.search(bytes(data)):
+            self._sock.settimeout(0.15)
+            try:
+                while True:
+                    chunk = self._sock.recv(4096)
+                    if not chunk:
+                        break
+                    data.extend(chunk)
+                    if prompt_end.search(bytes(data)):
+                        break
+            except (socket.timeout, OSError):
+                pass
         return data.decode("utf-8", errors="replace").strip()
 
     def read_memory(self, addr: int, length: int = 1) -> bytes:
@@ -422,21 +474,58 @@ class ViceMonitor:
         resp = self.send("r")
         return _parse_registers(resp).get(reg.upper(), 0)
 
+    def stopwatch_reset(self) -> None:
+        self.send("stopwatch reset")
+
+    def get_stopwatch(self) -> int:
+        """Return the current CPU cycle counter from `stopwatch`."""
+        return _parse_stopwatch(self.send("stopwatch"))
+
+    def screenshot_to(self, path) -> bool:
+        """Write a deterministic VICE renderer PNG (384x272 PAL).
+
+        Uses the monitor's own `screenshot` command rather than grabbing
+        the X11 window: independent of window scaling/window manager.
+        """
+        p = Path(path).resolve()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            p.unlink()
+        except OSError:
+            pass
+        self.send(f'screenshot "{p}" 2')
+        return p.exists() and p.stat().st_size > 0
+
+    def save_memory(self, path, start: int, end: int) -> bytes:
+        """Dump memory [start, end] inclusive via the monitor `save` command.
+
+        VICE writes a two-byte little-endian load address followed by
+        the raw bytes; return just the raw bytes.  The dump happens in
+        the emulator process, so it is fast even for large ranges.
+        """
+        p = Path(path).resolve()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            p.unlink()
+        except OSError:
+            pass
+        self.send(f'save "{p}" 0 {start:04X} {end:04X}')
+        if not p.exists():
+            return b""
+        data = p.read_bytes()
+        expected = end - start + 1
+        if len(data) == expected + 2 and data[:2] == bytes((start & 0xFF, (start >> 8) & 0xFF)):
+            data = data[2:]
+        return data
+
     def set_breakpoint(self, addr: int) -> None:
         self.send(f"break ${addr:04X}")
 
     def disable_breakpoints(self) -> None:
-        """Delete all possible breakpoints (1-5)."""
+        """Delete every checkpoint (`delete` with no argument clears all)."""
         if not self._sock:
             return
-        for i in range(1, 6):
-            self._sock.sendall(f"delete {i}\n".encode())
-            self._sock.settimeout(0.3)
-            try:
-                self._sock.recv(4096)
-            except (socket.timeout, OSError):
-                pass
-        self._drain()
+        self.send("delete")
 
     def continue_execution(self) -> None:
         self.send("g")
@@ -482,23 +571,31 @@ class ViceMonitor:
         one (see test_runner._exec_advance)."""
         return self.run_until_break(breakpoint_addr, timeout=timeout)
 
-    def run_until_break(self, breakpoint_addr: int, timeout: float = 5.0) -> bool:
-        """Break+g at `breakpoint_addr` and wait for 'Stop on exec'.
+    def run_until_break(self, breakpoint_addr: int, timeout: float = 5.0,
+                        ignore_hits: int = 0) -> bool:
+        """Break at `breakpoint_addr`, resume, and wait for the actual hit.
 
-        The deterministic version of `step_frame` (which never
-        verifies the stop): sets a one-shot breakpoint, resumes, and
-        polls the socket until the monitor reports the break.  Also
-        used as a readiness probe: a FRESH headless launch may never
-        start the program (VICE's autostart+keybuf race) — probe
-        `splash_wait`/`main_loop` and retry the launch on False.
+        The breakpoint-definition reply itself contains the text
+        "Stop on exec" (`BREAK: 1  C:$xxxx  (Stop on exec)`), while the
+        real hit notice is `#N (Stop on  exec ...)` followed by a
+        disassembly line and a monitor prompt.  Consume the definition
+        reply before resuming and wait for both the hit notice and the
+        trailing prompt so the socket stays in sync.
         """
         if not self._sock:
             return False
+        import re as _re
         import socket as _socket
+
+        prompt_end = _re.compile(rb"\(C:\$[0-9a-fA-F]{4}\)\s*$")
 
         self.disable_breakpoints()
         self._drain()
-        self._sock.sendall(f"break ${breakpoint_addr:04X}\n".encode())
+        resp = self.send(f"break ${breakpoint_addr:04X}")
+        if ignore_hits > 0:
+            m = _re.search(r"BREAK:\s*(\d+)", resp)
+            checknum = m.group(1) if m else "1"
+            self.send(f"ignore {checknum} {ignore_hits:X}")
         self._sock.sendall(b"g\n")
         self._sock.settimeout(0.2)
         buf = b""
@@ -506,13 +603,29 @@ class ViceMonitor:
         hit = False
         while time.time() - t0 < timeout:
             try:
-                buf += self._sock.recv(4096)
+                chunk = self._sock.recv(4096)
+                if chunk:
+                    buf += chunk
             except (_socket.timeout, OSError):
                 pass
-            if b"Stop on exec" in buf:
+            if b"(Stop on" in buf:
                 hit = True
+                if prompt_end.search(buf):
+                    break
+            elif hit and prompt_end.search(buf):
                 break
-        self.disable_breakpoints()
+        if hit and not prompt_end.search(buf):
+            deadline = time.time() + 0.2
+            while time.time() < deadline and not prompt_end.search(buf):
+                try:
+                    chunk = self._sock.recv(4096)
+                    if chunk:
+                        buf += chunk
+                except (_socket.timeout, OSError):
+                    pass
+        if hit:
+            self.disable_breakpoints()
+            self._drain()
         return hit
 
     def advance_frames(self, count: int, main_loop_addr: int, timeout_per_frame: float = 5.0) -> bool:

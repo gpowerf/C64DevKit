@@ -71,6 +71,78 @@ def main() -> None:
     p_shot.add_argument("--out", "-o", default="shot.png", help="Output PNG path")
     p_shot.add_argument("--wait", "-w", type=float, default=3.0,
                         help="Seconds to let the game run before capturing")
+    p_shot.add_argument("--golden", metavar="PNG",
+                        help="Compare the capture against a golden PNG")
+    p_shot.add_argument("--update-golden", action="store_true",
+                        help="Write the capture to --golden instead of comparing")
+    p_shot.add_argument("--threshold", type=float, default=0.0,
+                        help="Allowed fraction of differing pixels (default 0)")
+    p_shot.add_argument("--diff", metavar="PNG",
+                        help="Write a pixel-diff image when comparing")
+    p_playtest = sub.add_parser(
+        "playtest",
+        help="Run scripted QA playtests (input, checks, golden screenshots/snapshots)")
+    p_playtest.add_argument("scripts", nargs="*", metavar="SCRIPT",
+                            help="QA script YAML files (default: qa/*.yaml, spec/playtest*.yaml)")
+    p_playtest.add_argument("--project", "-p", default=".", help="Project directory")
+    p_playtest.add_argument("--prg", help="Override PRG path (default: build output)")
+    p_playtest.add_argument("--symbols", help="Override symbol file (.sym/.lbl)")
+    p_playtest.add_argument("--build", action="store_true",
+                            help="Build the project before running (never implicit)")
+    p_playtest.add_argument("--update-golden", action="store_true",
+                            help="Write captured screenshots/snapshots as golden files")
+    p_playtest.add_argument("--threshold", type=float, default=0.0,
+                            help="Allowed fraction of differing screenshot pixels (default 0)")
+    p_playtest.add_argument("--golden-dir", help="Override golden directory (default: qa/golden)")
+    p_playtest.add_argument("--artifacts-dir",
+                            help="Override artifacts directory (default: qa/artifacts)")
+    p_playtest.add_argument("--frame-timeout", type=float, default=8.0,
+                            help="Seconds to wait for each frame breakpoint (default 8)")
+    p_profile = sub.add_parser(
+        "profile",
+        help="Measure CPU cycles per frame / between labels in VICE")
+    p_profile.add_argument("--project", "-p", default=".", help="Project directory")
+    p_profile.add_argument("--prg", help="Override PRG path")
+    p_profile.add_argument("--symbols", help="Override symbol file")
+    p_profile.add_argument("--build", action="store_true",
+                           help="Build before profiling")
+    p_profile.add_argument("--frames", type=int, default=60,
+                           help="Number of frames/samples to measure (default 60)")
+    p_profile.add_argument("--label", help="Frame label to sample (default: game_logic/main_loop)")
+    p_profile.add_argument("--from", dest="from_label",
+                           help="Measure cycles from LABEL to --to")
+    p_profile.add_argument("--to", dest="to_label",
+                           help="Measure cycles from --from to LABEL")
+    p_profile.add_argument("--script", help="Read session config from a QA script")
+    p_profile.add_argument("--start", choices=["play", "splash"],
+                           help="Override startup state (play escapes splash)")
+    p_profile.add_argument("--frame-label", help="Override frame breakpoint label")
+    p_profile.add_argument("--splash-label", help="Override splash label")
+    p_profile.add_argument("--state-label", help="Override game state symbol")
+    p_profile.add_argument("--play-value", type=int, help="Override playing state value")
+    p_profile.add_argument("--state-max", type=int, help="Override valid state maximum")
+    p_soak = sub.add_parser(
+        "soak",
+        help="Run a game for N seconds with scripted/random input, checking for hangs")
+    p_soak.add_argument("--project", "-p", default=".", help="Project directory")
+    p_soak.add_argument("--prg", help="Override PRG path")
+    p_soak.add_argument("--symbols", help="Override symbol file")
+    p_soak.add_argument("--build", action="store_true",
+                        help="Build before soaking")
+    p_soak.add_argument("--seconds", type=float, default=10.0,
+                        help="Wall-clock seconds to soak (default 10)")
+    p_soak.add_argument("--seed", type=int, default=1,
+                        help="Random seed for fuzz input (default 1)")
+    p_soak.add_argument("--idle", action="store_true",
+                        help="No random input — just run frames")
+    p_soak.add_argument("--script", help="Read session config from a QA script")
+    p_soak.add_argument("--start", choices=["play", "splash"],
+                        help="Override startup state (play escapes splash)")
+    p_soak.add_argument("--frame-label", help="Override frame breakpoint label")
+    p_soak.add_argument("--splash-label", help="Override splash label")
+    p_soak.add_argument("--state-label", help="Override game state symbol")
+    p_soak.add_argument("--play-value", type=int, help="Override playing state value")
+    p_soak.add_argument("--state-max", type=int, help="Override valid state maximum")
     p_audio = sub.add_parser("audio", help="Capture + fingerprint game audio (VICE sound via ALSA)")
     p_audio.add_argument("--project", "-p", default=".", help="Project directory")
     p_audio.add_argument("--scene", "-s", choices=["still", "moving", "levelup"],
@@ -256,7 +328,14 @@ def main() -> None:
         case "clean":
             cmd_clean(args.project)
         case "shot":
-            cmd_shot(args.project, args.out, args.wait)
+            cmd_shot(args.project, args.out, args.wait, args.golden,
+                     args.update_golden, args.threshold, args.diff)
+        case "playtest":
+            cmd_playtest(args)
+        case "profile":
+            cmd_profile(args)
+        case "soak":
+            cmd_soak(args)
         case "audio":
             cmd_audio(args.project, args.scene, args.out, args.duration,
                       not args.no_analyze)
@@ -283,8 +362,11 @@ def cmd_doctor() -> None:
         "c1541": _check_binary("c1541", "-help"),
     }
     optional = {
-        "Pillow (image)": _check_module("PIL"),
-        "numpy (image)": _check_module("numpy"),
+        "Pillow (image)": (_check_module("PIL"), "pip install pillow"),
+        "numpy (image)": (_check_module("numpy"), "pip install numpy"),
+        "Xvfb (QA)": (_check_binary("Xvfb", "-help"), "install xvfb"),
+        "xdotool (QA)": (_check_binary("xdotool", "--version"), "install xdotool"),
+        "python-xlib (QA)": (_check_module("Xlib"), "pip install python-xlib"),
     }
     print("C64DevKit Doctor")
     print("=" * 40)
@@ -295,17 +377,18 @@ def cmd_doctor() -> None:
         print(f"  {name:.<20} {status:.<8} {version}")
         if not result:
             all_ok = False
-    for name, result in optional.items():
+    for name, (result, hint) in optional.items():
         status = "OK" if result else "MISSING"
-        version = "optional (c64devk image)" if result else "pip install pillow numpy"
+        version = "optional" if result else hint
         print(f"  {name:.<20} {status:.<8} {version}")
+        if not result:
+            all_ok = False
     print()
     if all_ok:
         print("All dependencies found.")
     else:
-        print("Some dependencies are missing. Install them before building.")
-    if not all(optional.values()):
-        print("Image conversion needs Pillow and numpy: pip install pillow numpy")
+        print("Some dependencies are missing (required ones must be installed; "
+              "QA/image extras are optional).")
     print(f"Framework dir: {get_framework_dir()}")
 
 
@@ -747,7 +830,9 @@ def cmd_clean(project_path: str) -> None:
     print(f"Removed {output_dir}")
 
 
-def cmd_shot(project_path: str, out_path: str, wait: float) -> None:
+def cmd_shot(project_path: str, out_path: str, wait: float,
+             golden: str | None = None, update_golden: bool = False,
+             threshold: float = 0.0, diff_path: str | None = None) -> None:
     """Launch the game in VICE and capture a screenshot of the video window.
 
     Lets a model visually verify the running game: the emulator's X11
@@ -792,6 +877,108 @@ def cmd_shot(project_path: str, out_path: str, wait: float) -> None:
             sys.exit(1)
     finally:
         mon.kill_vice(proc)
+
+    if golden:
+        from .playtest import compare_png
+        gp = Path(golden)
+        if update_golden:
+            gp.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(out_path, gp)
+            print(f"Golden updated: {gp}")
+        elif not gp.exists():
+            print(f"Error: golden image '{gp}' does not exist "
+                  "(use --update-golden to create it)", file=sys.stderr)
+            sys.exit(1)
+        else:
+            dp = Path(diff_path) if diff_path else None
+            ok, detail = compare_png(Path(out_path), gp, threshold, dp)
+            print(f"Golden compare: {detail}")
+            if not ok:
+                if dp:
+                    print(f"Diff image: {dp}")
+                sys.exit(1)
+
+
+def _qa_session_config(args) -> dict:
+    from .playtest import load_script, discover_scripts, QAHarnessError
+    project = Path(args.project).resolve()
+    config: dict = {}
+    script = getattr(args, "script", None)
+    if script:
+        config.update(load_script(Path(script)).config)
+    else:
+        try:
+            for p in discover_scripts(project):
+                config.update(load_script(p).config)
+                break
+        except QAHarnessError:
+            pass
+    for attr, key in (("start", "start"), ("frame_label", "frame_label"),
+                      ("splash_label", "splash_label"),
+                      ("state_label", "state_label")):
+        val = getattr(args, attr, None)
+        if val is not None:
+            config[key] = val
+    if getattr(args, "play_value", None) is not None:
+        config["play_value"] = args.play_value
+    if getattr(args, "state_max", None) is not None:
+        config["state_max"] = args.state_max
+    return config
+
+
+def cmd_playtest(args: argparse.Namespace) -> None:
+    from .playtest import QAHarnessError, QAOptions, run_playtest
+    project = Path(args.project).resolve()
+    options = QAOptions(
+        update_golden=args.update_golden,
+        threshold=args.threshold,
+        golden_dir=Path(args.golden_dir) if args.golden_dir else None,
+        artifacts_dir=Path(args.artifacts_dir) if args.artifacts_dir else None,
+        frame_timeout=args.frame_timeout,
+    )
+    scripts = [Path(s) for s in args.scripts] if args.scripts else None
+    try:
+        ok = run_playtest(project, scripts=scripts, prg_override=args.prg,
+                          symbols_override=args.symbols, options=options,
+                          build=args.build)
+    except QAHarnessError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    if not ok:
+        sys.exit(1)
+
+
+def cmd_profile(args: argparse.Namespace) -> None:
+    from .playtest import QAHarnessError, QAOptions, run_profile
+    project = Path(args.project).resolve()
+    config = _qa_session_config(args)
+    try:
+        ok = run_profile(
+            project, prg_override=args.prg, symbols_override=args.symbols,
+            config=config, frames=args.frames, label=args.label,
+            from_label=args.from_label, to_label=args.to_label,
+            options=QAOptions(), build=args.build)
+    except QAHarnessError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    if not ok:
+        sys.exit(1)
+
+
+def cmd_soak(args: argparse.Namespace) -> None:
+    from .playtest import QAHarnessError, QAOptions, run_soak
+    project = Path(args.project).resolve()
+    config = _qa_session_config(args)
+    try:
+        ok = run_soak(
+            project, prg_override=args.prg, symbols_override=args.symbols,
+            config=config, seconds=args.seconds, seed=args.seed,
+            fuzz=not args.idle, options=QAOptions(), build=args.build)
+    except QAHarnessError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    if not ok:
+        sys.exit(1)
 
 
 def cmd_audio(project_path: str, scene: str, out_path: str,

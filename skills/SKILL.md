@@ -11,6 +11,8 @@ For preparing programs for THEC64/THEVIC20 hardware (filename flags, CJM files, 
 
 For auditing gameplay fairness and balance — farming/point-farming loopholes, impossible or unfair levels, difficulty curves, scoring/lives/fuel economies, softlocks and spec-vs-implementation mismatches — see the separate **game-balance** skill (`skills/game-balance/SKILL.md`).
 
+For automated playtesting and QA — scripted input playthroughs, golden screenshot/frame regression, memory snapshots, soak/fuzz runs and cycle/frame profiling with `c64devk playtest` / `profile` / `soak` — see the separate **qa-playtest** skill (`skills/qa-playtest/SKILL.md`).
+
 ## Installation
 
 ```bash

@@ -17,6 +17,42 @@ hashes link each entry back to the git record.
 
 ---
 
+## 2026-12-23 · framework: playtest/QA automation (playtest, profile, soak)
+
+- **What:** added `c64devk playtest`, `c64devk profile` and `c64devk soak`
+  plus `c64devk/playtest.py`, an isolated-Xvfb VICE harness, and the
+  `qa-playtest` skill. `playtest` runs YAML scenarios (`qa/*.yaml` or
+  `spec/playtest.yaml`) with frame-stepped joystick/keyboard input,
+  `poke`/`check` assertions, deterministic monitor screenshots with
+  golden PNG diffing, and memory-snapshot golden comparison; `profile`
+  measures per-frame or label-to-label stopwatch cycles against PAL/NTSC
+  budgets; `soak` drives seeded random input chunks to detect hangs and
+  invalid game state. Extended `c64devk shot` with `--golden`,
+  `--update-golden`, `--threshold` and `--diff`. Added
+  `vice_bridge.launch_qa` (no keybuf double-run, randomized autostart
+  delay disabled, deterministic entry breakpoint), monitor
+  `screenshot_to`/`save_memory`/stopwatch helpers, VICE `.lbl` symbol
+  parsing, batched `run_until_break(ignore_hits=...)`, and fixed
+  `run_until_break` consuming the breakpoint definition reply, deleting
+  all checkpoints (not only 1-5), and waiting for the real stop notice
+  plus prompt. Updated `c64devk doctor`, `bin/install-skill`,
+  `skills/SKILL.md`, `README.md` and `.gitignore` (`qa/artifacts/`).
+- **Why:** the roadmap's highest-priority gap was automated
+  playtesting/QA to back `shot`, `audio` and `test` with repeatable
+  input, visual/state regression and performance checks.
+- **Verification:** `python3 -m pytest -q` (all tests pass, including new
+  playtest/vice_bridge unit tests). Live checks against the existing
+  dodge and starsystemrescue builds (no rebuild): dodge smoke script
+  produced identical golden screenshot (0/104448 pixels differ) and
+  snapshot (96 bytes match) across repeated runs with deterministic
+  sprite movement; starsystemrescue intro produced identical PNG and
+  zero-page snapshot across repeats; `profile` on dodge reported
+  19656-cycle PAL frame period and label-to-label logic spikes;
+  `soak --seconds 2 --seed 7` passed with valid state.
+- **Commits:** (this change set)
+
+---
+
 ## 2026-12-23 · framework: roadmap of high-value skill/tooling improvements
 
 - **What:** added a "High-value next improvements" roadmap section to

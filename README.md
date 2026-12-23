@@ -389,6 +389,36 @@ explosion thud.  Requires `x64sc` with a working ALSA output, `arecord`,
 and (for analysis) numpy.  Without a vision model, pair with a human
 or use the numeric fingerprints alone.
 
+### Playtest & QA automation
+
+The framework ships deterministic, isolated-VICE QA commands. They use
+the existing PRG (never rebuild implicitly — safe for frozen binaries)
+and inject input only into a private `Xvfb` display, so your desktop
+and keyboard are untouched:
+
+```bash
+c64devk playtest -p games/mygame qa/smoke.yaml        # scripted playthrough + goldens
+c64devk playtest -p games/mygame --update-golden      # refresh golden PNG/mem
+c64devk profile -p games/dodge --script qa/dodge.yaml # cycles/frame + headroom
+c64devk soak -p games/dodge --seconds 30 --seed 7     # random-input soak/fuzz
+```
+
+QA scripts live in `qa/*.yaml` (or `spec/playtest.yaml`) and describe
+frame-stepped input (`hold`, `joystick`, `key`), memory `poke`s,
+`check` assertions (same assertion fields as `spec/tests.yaml`),
+deterministic `screenshot` captures with golden PNG diffing, and
+`snapshot` memory dumps compared against golden `.mem` files. Session
+config supplies `frame_label`, `splash_label`, `state_label`/
+`play_value` and `state_max`; both ACME `.sym` and VICE `.lbl` symbol
+files are supported. `--build` is opt-in, and `--prg/--symbols` let you
+point at a standalone or blessed build. Golden files live under
+`qa/golden/`; diffs/artifacts under `qa/artifacts/` (gitignored).
+
+`skills/qa-playtest/SKILL.md` documents the full workflow, script
+reference, profiler/soak usage, deterministic-VICE mechanics and
+troubleshooting. Requires `Xvfb`, `xdotool`, `python-xlib`, Pillow and
+numpy (`c64devk doctor` checks them).
+
 ### Gameplay balance review skill
 
 `skills/game-balance/SKILL.md` packages a fairness/balance audit
@@ -418,7 +448,7 @@ See `docs/ARCHITECTURE.md` for design decisions, data flow, and extension points
 - [x] Character/text display — `display_text` action writes to screen RAM with color
 - [x] Spec validation — memory bounds, sprite indices, position ranges, name references
 - [x] VICE label file output + fixed variable addresses
-- [x] OpenCode skill packaged (`bin/install-skill`), including `game-balance` review workflow
+- [x] OpenCode skill packaged (`bin/install-skill`), including `game-balance` and `qa-playtest` workflows
 - [x] C64 code pattern recipes in SKILL.md (8 patterns)
 - [x] Sprite Dodge example game (760 lines, state machine, zones, scoring)
 - [ ] Image-based regression testing (VICE screenshot diffing)
@@ -428,7 +458,7 @@ See `docs/ARCHITECTURE.md` for design decisions, data flow, and extension points
 These map the biggest gaps between C64DevKit and other agent-oriented
 game-dev toolkits onto the existing spec → build → VICE → balance loop:
 
-- [ ] **Playtest/QA automation skill** — scripted input playthroughs,
+- [x] **Playtest/QA automation skill** — scripted input playthroughs,
   golden screenshot/frame regression, save-state comparison,
   soak/fuzz runs, and cycle/frame profiling to back `shot`, `audio`
   and `test`.

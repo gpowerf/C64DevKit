@@ -5,6 +5,7 @@ __pycache__/
 
 # Test artifacts
 .pytest_cache/
+qa/artifacts/
 
 # Build outputs (generated per project)
 output/

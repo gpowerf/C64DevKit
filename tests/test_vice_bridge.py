@@ -90,3 +90,38 @@ def test_registers_legacy_token_format():
     regs = _parse_registers("PC=0810 A=00 X=42\n")
     assert regs["PC"] == 0x0810
     assert regs["X"] == 0x42
+
+
+# --- Symbol files, stopwatch, and sibling helpers ---
+from pathlib import Path
+from c64devk.vice_bridge import parse_symbols, _parse_stopwatch
+
+
+def test_parse_symbols_acme_format(tmp_path):
+    sym = tmp_path / "game.sym"
+    sym.write_text(
+        "\tSPRITE_COLOR0\t= $d027\t; unused\n"
+        "\tmain_loop\t= $0c0b\t; ?\n"
+        "\tgame_logic\t= $0e26\n")
+    symbols = parse_symbols(sym)
+    assert symbols["main_loop"] == 0x0C0B
+    assert symbols["game_logic"] == 0x0E26
+    assert symbols["SPRITE_COLOR0"] == 0xD027
+
+
+def test_parse_symbols_vice_label_format(tmp_path):
+    lbl = tmp_path / "game.lbl"
+    lbl.write_text(
+        "al 001F45 .s2_end\n"
+        "al 000971 .main_loop\n"
+        "al C:0810 .init\n")
+    symbols = parse_symbols(lbl)
+    assert symbols["s2_end"] == 0x1F45
+    assert symbols["main_loop"] == 0x0971
+    assert symbols["init"] == 0x0810
+
+
+def test_parse_stopwatch():
+    assert _parse_stopwatch("Stopwatch:    2358722\n(C:$e5d4)") == 2358722
+    assert _parse_stopwatch("Stopwatch: 0") == 0
+    assert _parse_stopwatch("no counter") == 0
