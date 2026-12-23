@@ -303,6 +303,7 @@ landing_finish:
     beq landing_full
     cmp #1
     bcs landing_partial
+    jsr advance_landing_stage
     jsr lose_life
     rts
 landing_partial:
@@ -310,6 +311,7 @@ landing_partial:
     lda hud_dirty
     ora #HUD_CARGO
     sta hud_dirty
+    jsr advance_landing_stage
     lda VIC_SPR_EN
     ora #$01
     sta VIC_SPR_EN
@@ -318,21 +320,73 @@ landing_partial:
     jsr hud_update
     rts
 landing_full:
-    ; Award rescue_pts * 6 + land_fuel * 10.
+    lda #ST_DISEMBARK
+    sta game_state
+    lda #4
+    sta state_timer
+    rts
+
+; Advance the landing/difficulty stage (internal level capped at 255).
+advance_landing_stage:
+    lda level
+    cmp #255
+    beq advance_stage_recalc
+    inc level
+    lda level
+    cmp #LAB_UPGRADE_LEVEL
+    bne advance_stage_recalc
+    jsr draw_lab
+advance_stage_recalc:
+    jsr update_difficulty
+    lda hud_dirty
+    ora #HUD_LEVEL
+    sta hud_dirty
+    rts
+
+disembark_update:
+    jsr hud_update
+    dec state_timer
+    bne disembark_done
+    ; One rescued crew member leaves the cargo HUD.
+    dec cargo
+    lda hud_dirty
+    ora #HUD_CARGO
+    sta hud_dirty
+    ; Award rescue_points for this crew member.
+    lda rescue_pts
+    sta add_lo
+    lda rescue_pts+1
+    sta add_hi
+    jsr add_score_16
+    ; Play the next ascending chime note (index = 5 - cargo).
+    lda #5
+    sec
+    sbc cargo
+    sta tmp1
+    asl a
+    clc
+    adc tmp1
+    asl a
+    clc
+    adc #<sfx_chime_tbl
+    sta snd1_ptr
+    lda #>sfx_chime_tbl
+    adc #0
+    sta snd1_ptr+1
+    jsr sound1_load
+    jsr hud_update
+    lda cargo
+    beq full_landing_finish
+    lda #4
+    sta state_timer
+disembark_done:
+    rts
+
+full_landing_finish:
+    ; Apply landing_bonus = land_fuel * 10 after all six crew are disembarked.
     lda #0
     sta add_lo
     sta add_hi
-    ldx #6
-landing_r6:
-    lda add_lo
-    clc
-    adc rescue_pts
-    sta add_lo
-    lda add_hi
-    adc rescue_pts+1
-    sta add_hi
-    dex
-    bne landing_r6
     ldx #10
 landing_f10:
     lda add_lo
@@ -345,16 +399,9 @@ landing_f10:
     dex
     bne landing_f10
     jsr add_score_16
-    lda #0
-    sta cargo
     ; Banner shows the landing just completed (level is still pre-increment).
     jsr draw_level_message
-    lda level
-    cmp #255
-    beq landing_level_cap
-    inc level
-landing_level_cap:
-    jsr update_difficulty
+    jsr advance_landing_stage
     lda hud_dirty
     ora #HUD_CARGO|HUD_LEVEL
     sta hud_dirty

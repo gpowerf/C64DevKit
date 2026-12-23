@@ -44,23 +44,15 @@ irq_bottom:
 nmi_handler:
     rti
 
-; Copy 280 bytes from (ptr1) to (ptr2) (one full page plus 24 bytes).
-copy_280:
+; Copy 160 bytes from (ptr1) to (ptr2) (four 40-byte attribute rows).
+copy_160:
     ldy #0
-c280_loop1:
+c160_loop:
     lda (ptr1),y
     sta (ptr2),y
     iny
-    bne c280_loop1
-    inc ptr1+1
-    inc ptr2+1
-    ldy #0
-c280_loop2:
-    lda (ptr1),y
-    sta (ptr2),y
-    iny
-    cpy #24
-    bne c280_loop2
+    cpy #160
+    bne c160_loop
     rts
 
 ; Copy one 320-byte character row of the current ocean phase bitmap.
@@ -129,12 +121,9 @@ c120_loop:
 ; RAM and colour RAM.  Shore cells swap their accent colour (foam white vs
 ; light blue) per phase.  Clobbers A/X/Y/ptr1/ptr2.
 apply_ocean_attrs:
-    lda bg_phase
-    asl a
-    tax
-    lda ocean_screen_ptrs,x
+    lda #<ocean_screen_attrs
     sta ptr1
-    lda ocean_screen_ptrs+1,x
+    lda #>ocean_screen_attrs
     sta ptr1+1
     lda #<(SCREEN + 22*40)
     sta ptr2
@@ -155,64 +144,21 @@ apply_ocean_attrs:
     jsr copy_120
     rts
 
-; Copy the lab cell block (4 rows x 72 bytes, 320-byte row stride).
-; Inputs: ptr1 = source, ptr2 = destination. Clobbers A/X/Y/ptr1/ptr2.
-copy_lab_bitmap_rows:
-    ldx #LAB_ROWS
-clb_row:
+; Copy 1280 bytes from (ptr1) to (ptr2) (five 256-byte pages = four
+; 320-byte cell-major static band rows).
+copy_1280:
+    ldx #5
+c1280_page:
     ldy #0
-clb_col:
+c1280_loop:
     lda (ptr1),y
     sta (ptr2),y
     iny
-    cpy #LAB_BITMAP_CHUNK
-    bne clb_col
-    lda ptr1
-    clc
-    adc #<LAB_BITMAP_CHUNK
-    sta ptr1
-    lda ptr1+1
-    adc #>LAB_BITMAP_CHUNK
-    sta ptr1+1
-    lda ptr2
-    clc
-    adc #<LAB_BITMAP_STRIDE
-    sta ptr2
-    lda ptr2+1
-    adc #>LAB_BITMAP_STRIDE
-    sta ptr2+1
+    bne c1280_loop
+    inc ptr1+1
+    inc ptr2+1
     dex
-    bne clb_row
-    rts
-
-; Copy the lab attribute block (4 rows x 9 bytes, 40-byte row stride).
-; Inputs: ptr1 = source, ptr2 = destination. Clobbers A/X/Y/ptr1/ptr2.
-copy_lab_attr_rows:
-    ldx #LAB_ROWS
-cla_row:
-    ldy #0
-cla_col:
-    lda (ptr1),y
-    sta (ptr2),y
-    iny
-    cpy #LAB_ATTR_CHUNK
-    bne cla_col
-    lda ptr1
-    clc
-    adc #<LAB_ATTR_CHUNK
-    sta ptr1
-    lda ptr1+1
-    adc #>LAB_ATTR_CHUNK
-    sta ptr1+1
-    lda ptr2
-    clc
-    adc #<LAB_ATTR_STRIDE
-    sta ptr2
-    lda ptr2+1
-    adc #>LAB_ATTR_STRIDE
-    sta ptr2+1
-    dex
-    bne cla_row
+    bne c1280_page
     rts
 
 ; Apply the animated light colours for phase A (0..7).  The upgraded lab
@@ -271,28 +217,9 @@ alc_up_loop:
     bne alc_up_loop
     rts
 
-; Full background setup: write band attributes (rows 18-24), restore ocean
-; phase 0 and apply phase-0 light colours.  Static rows 18-21 bitmap data is
-; part of the PRG image at BAND_BITMAP.
+; Full background setup: restore ocean phase 0 (bitmap + attributes) and
+; draw the current lab (static rows 18-21 + light colours).
 draw_background:
-    lda #<band_screen_attrs
-    sta ptr1
-    lda #>band_screen_attrs
-    sta ptr1+1
-    lda #<(SCREEN + 18*40)
-    sta ptr2
-    lda #>(SCREEN + 18*40)
-    sta ptr2+1
-    jsr copy_280
-    lda #<band_color_attrs
-    sta ptr1
-    lda #>band_color_attrs
-    sta ptr1+1
-    lda #<(COLOR_RAM + 18*40)
-    sta ptr2
-    lda #>(COLOR_RAM + 18*40)
-    sta ptr2+1
-    jsr copy_280
     lda #0
     sta bg_phase
     sta bg_copy_row
@@ -302,55 +229,75 @@ db_ocean_rows:
     lda bg_copy_row
     cmp #3
     bne db_ocean_rows
+    jsr apply_ocean_attrs
+    jmp draw_lab
 
-    ; Select the standard or level-20 upgraded la Guaira lab block.  Both
-    ; bitmap variants are stored in BGDATA so the lab can revert on a new game.
+; Draw the standard or level-20 upgraded static band rows 18-21 (Avila ridge
+; + lab) and refresh its light colours for the current ocean phase.  Both
+; full 4-row static blocks (bitmap + screen/colour attrs) are stored in
+; BGDATA so the lab can revert on a new game and upgrade mid-play.  Ocean
+; rows 22-24 are untouched.
+draw_lab:
     lda #0
     sta base_upgraded
     lda level
     cmp #LAB_UPGRADE_LEVEL
-    bcc db_std_lab
+    bcc dl_std
     lda #1
     sta base_upgraded
-    lda #<up_lab_bitmap
+    lda #<up_static_bitmap
     sta ptr1
-    lda #>up_lab_bitmap
+    lda #>up_static_bitmap
     sta ptr1+1
-    jmp db_copy_lab_bitmap
-db_std_lab:
-    lda #<std_lab_bitmap
+    jmp dl_bitmap
+dl_std:
+    lda #<std_static_bitmap
     sta ptr1
-    lda #>std_lab_bitmap
+    lda #>std_static_bitmap
     sta ptr1+1
-db_copy_lab_bitmap:
-    lda #<(BAND_BITMAP + LAB_COL0 * 8)
+dl_bitmap:
+    lda #<BAND_BITMAP
     sta ptr2
-    lda #>(BAND_BITMAP + LAB_COL0 * 8)
+    lda #>BAND_BITMAP
     sta ptr2+1
-    jsr copy_lab_bitmap_rows
+    jsr copy_1280
     lda base_upgraded
-    beq db_lab_done
-    ; Upgraded lab also replaces its screen/colour attribute block.
-    lda #<up_lab_screen_attrs
+    beq dl_screen_std
+    lda #<up_static_screen_attrs
     sta ptr1
-    lda #>up_lab_screen_attrs
+    lda #>up_static_screen_attrs
     sta ptr1+1
-    lda #<(SCREEN + 18*40 + LAB_COL0)
-    sta ptr2
-    lda #>(SCREEN + 18*40 + LAB_COL0)
-    sta ptr2+1
-    jsr copy_lab_attr_rows
-    lda #<up_lab_color_attrs
+    jmp dl_screen
+dl_screen_std:
+    lda #<std_static_screen_attrs
     sta ptr1
-    lda #>up_lab_color_attrs
+    lda #>std_static_screen_attrs
     sta ptr1+1
-    lda #<(COLOR_RAM + 18*40 + LAB_COL0)
+dl_screen:
+    lda #<(SCREEN + 18*40)
     sta ptr2
-    lda #>(COLOR_RAM + 18*40 + LAB_COL0)
+    lda #>(SCREEN + 18*40)
     sta ptr2+1
-    jsr copy_lab_attr_rows
-db_lab_done:
-    lda #0
+    jsr copy_160
+    lda base_upgraded
+    beq dl_color_std
+    lda #<up_static_color_attrs
+    sta ptr1
+    lda #>up_static_color_attrs
+    sta ptr1+1
+    jmp dl_color
+dl_color_std:
+    lda #<std_static_color_attrs
+    sta ptr1
+    lda #>std_static_color_attrs
+    sta ptr1+1
+dl_color:
+    lda #<(COLOR_RAM + 18*40)
+    sta ptr2
+    lda #>(COLOR_RAM + 18*40)
+    sta ptr2+1
+    jsr copy_160
+    lda bg_phase
     jsr apply_light_colors
     rts
 

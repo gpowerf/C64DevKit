@@ -73,13 +73,20 @@ default). Only one player shot exists at a time.
   costs a life.
 - The HUD shows `LANDING 00` at the start; the display is the internal
   difficulty level minus one.
-- On the platform, landing with **6 pods** completes the landing, awards
-  `rescue_points × 6 + fuel_remaining × 10`, refills fuel and increases
-  difficulty. The completion banner shows the landing number just completed
-  (e.g. `LANDING 00`), then the HUD advances to the next landing.
-- On the platform, landing with **1–5 pods** loses one pod and refills
-  fuel, with no score or landing advance.
-- On the platform, landing with **0 pods** costs a life.
+- Every valid platform landing increases the landing/difficulty stage,
+  whether you land with 6, 1–5, or 0 pods; missed approaches do not.
+- On the platform, landing with **6 pods** completes the landing: the
+  cargo HUD icons disappear one by one (4 frames each, ~24 frames total),
+  each crew member awards `rescue_points` and plays one note of an
+  ascending six-note C6–E6–G6–C7–E7–G7 chime; after the sixth, the
+  `fuel_remaining × 10` landing bonus is applied. Fuel refills, the
+  completion banner shows the landing number just completed (e.g.
+  `LANDING 00`), then the HUD advances to the next landing and the field
+  resets.
+- On the platform, landing with **1–5 pods** loses one pod, refills fuel,
+  awards no score, and advances the landing/difficulty stage.
+- On the platform, landing with **0 pods** costs a life, refills fuel, and
+  advances the landing/difficulty stage.
 - Fuel drains one unit every 12 frames (~24 s from 100). The 20-cell bar
   is two-toned: its leftmost 4 cells (0–20 fuel) are red and the other
   16 are green. At 0 the ship explodes; at ≤ 20 the bar flashes and the
@@ -109,7 +116,11 @@ default). Only one player shot exists at a time.
 - From level 20 onward, La Guaira's research lab upgrades into a grander
   futuristic white concave A-frame base (spire apex, swept roof cap, tall
   glowing arched portal, cyan skylight/side glass and mast tower); the
-  standard lab returns on a new game.
+  standard lab returns on a new game. Because internal `level` starts at 1
+  and HUD `LANDING` starts at 00, this triggers on the valid landing that
+  advances `level 19→20` (HUD `LANDING 19`), whether that landing is
+  full-cargo, partial or zero-cargo; the lab art refreshes immediately
+  without waiting for a full-cargo field reset.
 - Three lives, hard cap 5; an extra life is awarded at every 25,000
   points (25,000, 50,000, 75,000, …). Score clamps at 999,999.
 - High score persists in RAM until the C64 is reset.
@@ -150,22 +161,23 @@ PRG is unchanged and remains usable standalone.
 ## Multicolor Bitmap Coast Backdrop
 
 Rows 18–24 are a VIC-II **multicolor bitmap** band (160×56 fat pixels, 4
-colours per 8×8 cell) showing La Guaira from the sea: Mount Ávila’s shallow
-twin peaks (left peak with a small tower/antenna), a modernist research lab
-with white/light-grey structure, dark purple-blue walls, cyan/blue glass, a
-glowing yellow arched window and a mast with blinking beacon, and a
-pier-less landing platform whose deck top is pixel row 176 (top of row 22).
-The ocean (rows 22–24) runs an 8-phase shoreline swash cycle along a wavy
-coastline: waves wash in onto the land over phases 0–3 and recede over phases
-4–7, moving a lacy white foam edge up and down with a dark-grey wet shore band
-that grows as the water pulls back, leaving foam remnants on the wet shore.
-The platform/lab foundation sit clear above the high-water line with a land
-margin, and the ocean top edge is wavy (never a straight horizontal cut).
-Shore cells swap an accent colour per cell/phase between white foam during
-active swash and light blue in calm/receded phases (palette animation); deep
-water stays black/blue/cyan/light-blue with rolling swells and sparse
-horizontal ripple dashes. The lab lights pulse on the same 4-frame phase
-tick; the beacon blinks on/off and the arch window cycles
+colours per 8×8 cell) showing La Guaira from the sea with a dithered look
+quantised by `tools/generate_background.py` from the two reference mockups
+`reference/proposed_basic_background.jpeg` (standard base) and
+`reference/proposed_evolved_background.jpeg` (level-20 base): Mount Ávila’s
+shallow twin peaks (left peak with a small tower/antenna), a modernist
+research lab with white/light-grey structure, dark purple-blue walls,
+cyan/blue glass, a glowing yellow arched window and a mast with blinking
+beacon, and a pier-less landing platform whose deck top is pixel row 176
+(top of row 22). Ordered dithering is used at fat-pixel resolution to keep
+the mockups’ blended shading within the 3-extra-colours-per-cell limit.
+The ocean (rows 22–24) is an 8-phase animation derived from the mockup ocean
+texture: deep swells are displaced by a phase-shifted travelling wave, while
+the top ocean row combines the static platform with an animated swash and
+the shoreline palette swap (white foam during active swash phases 0–3,
+light blue in calm/receded phases 4–7); the platform/lab foundation stay
+clear above the high-water line. The lab lights pulse on the same 4-frame
+phase tick; the beacon blinks on/off and the arch window cycles
 yellow/white/yellow/orange. Rows 0–17 stay in standard text mode for the HUD,
 intro/title/game-over text, stars and sprites.
 
@@ -173,13 +185,14 @@ A custom raster IRQ split enables both BMM (`$D011` bit 5) and MCM (`$D016`
 bit 4) for lines 195–250 and restores standard text mode on line 251, so long
 screen redraws cannot desync the split. Ocean row copies are spread across
 three consecutive frames (one 320-byte character row per frame) to keep the
-per-frame cost well inside the PAL 50 Hz budget. From level 20 the lab cell
-block is swapped for the upgraded futuristic white concave A-frame variant
-(standard and upgraded lab bitmap/attribute blocks are copied once per
-background setup; the upgraded lab uses four animated light cells instead of
-three). The band is generated by `tools/generate_background.py`; the full
-background feature description lives in
-`FEATURES/multicolor-bitmap-background.md` and mockups in `reference/`.
+per-frame cost well inside the PAL 50 Hz budget. From level 20 the full
+static rows 18–21 block (ridge + lab bitmap and screen/colour attributes) is
+swapped for the upgraded dithered base from the evolved mockup; both static
+blocks are kept in BGDATA so a new game restores the standard scene, and the
+upgraded light tables use four animated cells instead of three. The band is
+generated by `tools/generate_background.py`; the full background feature
+description lives in `FEATURES/multicolor-bitmap-background.md` and mockups
+in `reference/`.
 
 ## Design Notes
 
@@ -194,34 +207,34 @@ background feature description lives in
 | `tools/generate_splash.py` | Generates `src/data/splash.inc` and the final splash previews from `reference/CoverArt.jpeg` |
 | `src/player.asm` | Player movement/shooting, shot update, collision boxes, death/respawn |
 | `src/enemies.asm` | Fighters, patrol ship, enemy shot |
-| `src/rescue.asm` | RNG, pods, fuel, landing, level-complete sequence |
+| `src/rescue.asm` | RNG, pods, fuel, landing, disembark and level-complete sequence |
 | `src/hud.asm` | HUD rendering, BCD score arithmetic, extra lives, difficulty scaling |
 | `src/sound.asm` | Table-driven non-blocking SID effects for voices 1 and 2 |
 | `src/background.asm` | Raster split IRQ, multicolor bitmap band setup, ocean/light animation |
 | `src/data/sprites.inc` | Eight hires 24×21 slot sprite blocks plus three double-fighter formation animation frames and the fighter wing-down frame (`.byte`) |
 | `src/data/charset.inc` | Custom glyph patch table (ship, fuel, pod, star) |
 | `src/data/screens.inc` | Story intro, title, and game text strings plus starfield table (rows 2–17) |
-| `src/data/background.inc` | Generated multicolor bitmap band, screen/colour attributes, eight ocean phases with per-phase ocean attrs, light tables, standard/upgraded lab blocks and upgraded light tables |
+| `src/data/background.inc` | Generated multicolor bitmap band: standard/upgraded 4-row static blocks (bitmap + screen/colour attrs), shared ocean screen attrs, 8 ocean colour-attribute tables, ocean phase bitmaps (phase 0 aliased to `OCEAN_BITMAP`), light tables |
 | `src/zeropage.inc` | Hardware constants, game constants, zero-page variables |
 | `starsystemrescue.cfg` | `ld65` memory layout (MAIN through `$3FFF`, BGDATA at `$4000–$6FFF`) |
-| `tools/generate_background.py` | Generates `src/data/background.inc` and the final band preview |
+| `tools/generate_background.py` | Quantises the dithered reference mockups into `src/data/background.inc` and the band previews |
 
 ### Runtime memory map
 
 | Region | Use |
 |---|---|
-| `$0002–$0088` | Zero-page variables (reserved window `$02–$8F`; `$90–$FF` untouched) |
+| `$0002–$0089` | Zero-page variables (reserved window `$02–$8F`; `$90–$FF` untouched) |
 | `$0400–$07E7` | Screen RAM (rows 18–24 hold bitmap attribute bytes) |
 | `$07F8–$07FF` | Sprite pointers `$80–$87` (fighter slots also use `$88–$8A` for formations and `$8B` for single-fighter wing-flap frame 3) |
 | `$0801–$080C` | BASIC `SYS 2061` stub |
-| `$080D–$1E3D` | Code (extends into the previously free `$1000–$1FFF` region) |
+| `$080D–$1FAB` | Code (extends into the previously free `$1000–$1FFF` region) |
 | `$2000–$21FF` | Eight 64-byte slot sprite blocks |
 | `$2200–$22BF` | Three 64-byte double-fighter formation animation blocks (pointers `$88–$8A`) |
 | `$22C0–$22FF` | Demon-hybrid fighter wing-down frame sprite block (pointer `$8B`) |
-| `$2300–$255D` | Read-only data tables (strings, starfield, glyph patch, sound sequences) |
+| `$2300–$258B` | Read-only data tables (strings, starfield, glyph patch, sound sequences) |
 | `$2800–$2FFF` | 2 KB custom charset copied from the character ROM at init |
 | `$3680–$3F3F` | Multicolor bitmap band for rows 18–24 (2240 bytes, cell-major) |
-| `$4000–$6AAD` | Background source tables (8 ocean phases, per-phase ocean attrs, band attrs, light tables, standard/upgraded lab bitmap blocks, upgraded lab attrs/light tables; BGDATA window `$4000–$6FFF`) |
+| `$4000–$6B5D` | Background source tables (standard/upgraded full 4-row static bitmap+attr blocks, shared ocean screen attrs, 8 ocean colour tables, 7 further ocean phase bitmaps, light tables; BGDATA window `$4000–$6FFF`) |
 | `$D800–$DBE7` | Color RAM (rows 18–24 hold bitmap colour attributes; full hardware range) |
 
 **Splash PRG (`build/splash.prg`):** `$0801–$0978` code/data, `$2000–$3F3F`
@@ -268,10 +281,12 @@ survives into the jump.
   counter whenever `TITLE` is entered.
 - **Sound:** two small voice sequencers consume 6-byte note entries
   (`duration, freq_lo, freq_hi, ctrl, AD, SR`) from tables, triggered by
-  events and advanced from the frame loop; all eight effects are
+  events and advanced from the frame loop; all nine effects are
   non-blocking and silence the voice when their sequence ends. The
   cargo-full cue (`sfx_cargofull_tbl`, C6–E6–G6 pulse) replaces the
-  pickup blip on the sixth pod.
+  pickup blip on the sixth pod, and `sfx_chime_tbl` supplies the six
+  ascending disembark notes (C6–E6–G6–C7–E7–G7 pulse), one triggered per
+  crew member removed from the cargo HUD.
 - **Coast backdrop / raster split:** rows 0–17 use standard text mode;
   a direct hardware raster IRQ (vector in RAM under KERNAL with `$01=$35`,
   I/O still mapped) fires at line 194 to enable BMM+MCM just before row 18
@@ -280,20 +295,26 @@ survives into the jump.
   mode. The 2240-byte band is stored cell-major at `$3680–$3F3F` with
   `$D018=$1A` (bitmap base `$2000`, charset base `$2800`); pair mapping is
   `00`=black, `01`=screen-RAM high nibble, `10`=screen-RAM low nibble,
-  `11`=colour-RAM low nibble. Eight 960-byte ocean phases plus per-phase
-  120-byte ocean screen/colour attribute tables live in `$4000–$67FD`; the
-  level-20 lab blocks, upgraded attributes and four-cell light tables extend
-  BGDATA to `$6AAD` (`draw_background` selects the standard or upgraded lab
-  block from `level >= 20`, copying 4×72-byte bitmap rows and, when upgraded,
-  4×9-byte attribute rows; both variants are kept so a new game restores the
-  standard lab). `update_background` advances the 8-phase loop every 4 frames
-  and copies one 320-byte character row per frame over three frames (~10.5k
-  cycles worst phase-tick frame, leaving ~9.1k cycles of the 19,656-cycle PAL
-  frame). On the phase tick it copies the ocean screen/colour attributes for
-  rows 22–24 (row-4 coast/shore cells use blue land, a dark-grey wet shore
-  band and an accent colour swapped between white foam during active swash
-  and light blue in calm/receded phases) and rewrites the lab light colour
-  RAM nibbles from the 8-phase table (three cells standard, four upgraded).
+  `11`=colour-RAM low nibble. The band's first 1280 bytes are the full
+  standard static block (rows 18–21) and its last 960 bytes ocean phase 0
+  (rows 22–24); BGDATA holds the standard and upgraded full 4-row static
+  blocks (1280-byte bitmap + 160-byte screen attrs + 160-byte colour attrs
+  each), the shared 120-byte ocean screen attribute table, eight 120-byte
+  ocean colour tables, seven further 960-byte ocean phase bitmaps (phase 0
+  is aliased to `OCEAN_BITMAP`), and the light tables, ending at `$6B5D`.
+  `draw_lab`, called by `draw_background` and by `advance_landing_stage`
+  when `level` reaches 20, selects the standard or upgraded static block
+  from `level >= 20` and copies 1280 bitmap bytes + 160 screen + 160 colour
+  attribute bytes into `BAND_BITMAP`/screen/colour RAM; both variants are
+  kept so a new game restores the standard scene. `update_background`
+  advances the 8-phase loop every 4 frames and copies one 320-byte character
+  row per frame over three frames (~10.5k cycles worst phase-tick frame,
+  leaving ~9.1k cycles of the 19,656-cycle PAL frame). On the phase tick it
+  copies the shared ocean screen attrs and that phase's ocean colour attrs
+  for rows 22–24 (row-4 shore cells swap the accent between white foam in
+  active swash and light blue in calm/receded phases) and rewrites the lab
+  light colour RAM nibbles from the 8-phase table (three cells standard,
+  four upgraded).
 - **Custom glyphs:** screen codes 0, 27–29 are patched after copying the
   ROM charset: ship/life icon, fuel block, pod icon, star. Standard
   letters/digits remain intact for HUD text.
@@ -355,6 +376,15 @@ survives into the jump.
   enabled for all levels ≥ 21; formation chance stays 1-in-2 from
   level 22 onward). The completion banner shows the landing number just
   completed, using the pre-increment level.
+- **Landing progression and disembark:** every valid platform landing
+  (6, 1–5, or 0 cargo) increments internal `level` and runs
+  `update_difficulty`; missed approaches do not. A full-cargo landing
+  enters the `DISEMBARK` state (4 frames per crew, 24 frames total):
+  each crew removal decrements `cargo`, adds `rescue_points` (using the
+  pre-increment level) and triggers the next chime note; after the sixth
+  removal the `land_fuel × 10` bonus is added, the completed-landing
+  banner is drawn at the pre-increment level, and `level` advances before
+  the `LEVEL_COMPLETE` flash and field reset.
 - **Sprite register coordinates:** the spec gives sprite clamps in
   screen pixels (`Y 18–155`, landing line 176). The VIC-II sprite Y/X
   registers have their origin in the border (the visible 320×200 display
@@ -367,15 +397,16 @@ survives into the jump.
   before row 18 (line 195), while line 251 restores text mode in the
   bottom border. Bitmap bytes are stored cell-major (each 8×8 cell owns
   eight contiguous bytes), matching VIC-II fetch order.
-- **Coast backdrop art:** the band is authored at 160×56 fat pixels from a
-  clean palette (Ávila blue/grey, lab blue/cyan/white/yellow, ocean
-  blue/cyan/light-blue/white) and quantised to at most three non-black
-  colours per cell; the beacon, arch-window and ocean shore cells force
-  their accent colour onto the colour-RAM channel so animation is a single
-  nibble write per cell. The 8-phase swash cycle moves the waterline and
-  lacy foam up/down the coastline (wet shore band grows on recede, foam
-  remnants stay on wet land); per-phase ocean screen/colour attribute tables
-  swap the shore accent between white foam and light blue. The land margin
-  keeps the platform/lab clear of the high-water line.
-  The platform deck sits at band line 32 (pixel row 176) and spans the
-  right-of-centre cells so the ship's bottom edge rests on it at Y=155.
+- **Coast backdrop art:** the band is quantised at 160×56 fat pixels from
+  the dithered reference mockups (`proposed_basic_background.jpeg` standard,
+  `proposed_evolved_background.jpeg` level-20) with ordered dithering and at
+  most three non-black colours per cell; the beacon, arch-window and ocean
+  shore cells force their accent colour onto the colour-RAM channel so
+  animation is a single nibble write per cell. Static rows 18–21 are stored
+  per base variant and swapped as a full 4-row block at level 20. The ocean
+  is derived from the mockup texture: deep rows run an 8-phase travelling
+  swell displacement and row 22 combines the static platform with a small
+  animated swash and per-phase shore accent swap (white foam on active
+  swash, light blue when calm). The platform deck sits at band line 32
+  (pixel row 176) and spans the right-of-centre cells so the ship's bottom
+  edge rests on it at Y=155.

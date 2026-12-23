@@ -389,6 +389,16 @@ explosion thud.  Requires `x64sc` with a working ALSA output, `arecord`,
 and (for analysis) numpy.  Without a vision model, pair with a human
 or use the numeric fingerprints alone.
 
+### Gameplay balance review skill
+
+`skills/game-balance/SKILL.md` packages a fairness/balance audit
+workflow for agents: it builds the game model from the spec and
+implementation, checks farming/cheese loopholes, impossible or unfair
+levels, difficulty curves and resource/score economies, verifies
+suspicions in VICE via the monitor, and reports prioritized findings
+with `file:line` evidence and concrete fixes. Install it alongside the
+other skills with `bin/install-skill`.
+
 ## Architecture
 
 See `docs/ARCHITECTURE.md` for design decisions, data flow, and extension points.
@@ -408,10 +418,37 @@ See `docs/ARCHITECTURE.md` for design decisions, data flow, and extension points
 - [x] Character/text display — `display_text` action writes to screen RAM with color
 - [x] Spec validation — memory bounds, sprite indices, position ranges, name references
 - [x] VICE label file output + fixed variable addresses
-- [x] OpenCode skill packaged (`bin/install-skill`)
+- [x] OpenCode skill packaged (`bin/install-skill`), including `game-balance` review workflow
 - [x] C64 code pattern recipes in SKILL.md (8 patterns)
 - [x] Sprite Dodge example game (760 lines, state machine, zones, scoring)
 - [ ] Image-based regression testing (VICE screenshot diffing)
+
+### High-value next improvements
+
+These map the biggest gaps between C64DevKit and other agent-oriented
+game-dev toolkits onto the existing spec → build → VICE → balance loop:
+
+- [ ] **Playtest/QA automation skill** — scripted input playthroughs,
+  golden screenshot/frame regression, save-state comparison,
+  soak/fuzz runs, and cycle/frame profiling to back `shot`, `audio`
+  and `test`.
+- [ ] **Art & animation pipeline skill** — sprite animation frames,
+  charset/tileset/UI glyph authoring, multicolor constraint planning,
+  palette/dither iteration and readability previews built around
+  `c64devk image`.
+- [ ] **SID audio/music authoring skill** — music and SFX composition,
+  envelope/instrument tables, track packing, playback timing, and
+  objective regression checks via `c64devk audio`.
+- [ ] **Level & encounter design skill** — tile/screen maps, encounter
+  pacing, difficulty tables, content budgets and procedural layout
+  generators for spec-driven projects.
+- [ ] **Supporting tooling** — screenshot regression diffing, a cycle
+  profiler, SID composition/packing helpers, and `.tap`/`.crt` build
+  targets.
+- [ ] **Secondary skills** — 6502 performance/memory optimisation,
+  release/distribution packaging (`.g64`, `.tap`, `.crt`, loaders),
+  GDD/spec authoring, reverse-engineering/porting, advanced C64 effects,
+  and accessibility/input options.
 
 ## License
 

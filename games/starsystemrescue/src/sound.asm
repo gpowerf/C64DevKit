@@ -117,6 +117,16 @@ sfx_landing_tbl:
     .byte 9, $26, $34, $11, $08, $A0   ; G5
     .byte 0
 
+; Ascending six-note ring chime; one note is triggered per disembarking crew.
+sfx_chime_tbl:
+    .byte 6, $9C, $45, $41, $08, $A0   ; C6
+    .byte 6, $B4, $57, $41, $08, $A0   ; E6
+    .byte 6, $4C, $68, $41, $08, $A0   ; G6
+    .byte 6, $38, $8B, $41, $08, $A0   ; C7
+    .byte 6, $68, $AF, $41, $08, $A0   ; E7
+    .byte 6, $98, $D0, $41, $08, $A0   ; G7
+    .byte 0
+
 sfx_gameover_tbl:
     .byte 15, $13, $1A, $41, $0A, $A0  ; G4
     .byte 15, $ED, $15, $41, $0A, $A0  ; E4

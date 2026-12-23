@@ -1,8 +1,44 @@
 # Feature: Multicolor bitmap background band (rows 18–24)
 
-**Status:** Implemented (2026-12-20). Rows 18–24 now render the
-multicolor bitmap coast band; generated data lives in
-`src/data/background.inc` and the renderer/animation in `src/background.asm`.
+**Status:** Implemented (2026-12-20); dithered reference look implemented
+(2026-12-23). Rows 18–24 render the multicolor bitmap coast band; generated
+data lives in `src/data/background.inc` and the renderer/animation in
+`src/background.asm`.
+
+## 2026-12-23 update — dithered reference look
+
+The band art is now quantised from the two dithered look mockups
+`reference/proposed_basic_background.jpeg` (standard base) and
+`reference/proposed_evolved_background.jpeg` (level-20 base) at C64
+multicolor fat-pixel resolution (160×56) using ordered dithering, keeping the
+mockups' blended shading within black background + at most three additional
+palette colours per 8×8 cell. The beacon and arch-window cells force their
+accent colour onto the colour-RAM channel so light animation still works by a
+single nibble write per cell.
+
+- **Static rows 18–21:** each base variant has a full 4-row static block
+  (1280-byte cell-major bitmap + 160-byte screen attrs + 160-byte colour
+  attrs). `draw_lab` swaps the whole block (not just a lab sub-rectangle) on
+  `level >= 20`; both variants stay in BGDATA so a new game restores the
+  standard scene.
+- **Animated ocean rows 22–24:** the mockup ocean is quantised once into fixed
+  region palettes (platform / shore / deep water), then eight phases are
+  derived: deep swells (rows 5–6 of the band) are displaced by a phase-shifted
+  travelling wave, the shore water columns on row 4 get a small swash
+  displacement, and the existing 8-phase shore accent palette swap (white
+  foam during active swash, light blue in calm/receded phases) is retained.
+  Ocean screen attributes are shared across phases; only the 120-byte colour
+  table changes per phase.
+- **Data layout:** BITMAP (`$3680–$3F3F`) holds the standard static block
+  (1280 bytes) + ocean phase 0 (960 bytes). BGDATA (`$4000–$6B5D`) holds both
+  static blocks (bitmap + attrs), shared ocean screen attrs (120 bytes),
+  `ocean_color_0..7` (8×120 bytes), `ocean_phase_1..7` (7×960 bytes; phase 0
+  is aliased to `OCEAN_BITMAP`), and the 3-cell standard / 4-cell upgraded
+  light tables.
+- **Previews:** `reference/avila_lab_band_final_preview.png`,
+  `reference/avila_lab_band_level20_prototype.png` and
+  `reference/avila_lab_level20_prototype.png` are regenerated from the
+  quantised tables.
 
 Implementation notes / corrections discovered during VICE verification:
 
@@ -143,23 +179,23 @@ Required changes:
    codes; ensure `clear_screen`/text routines never leave char codes there
    while bitmap mode is active (renderer writes attributes for the band).
 
-Implemented layout: CODE `$0801–$1F41`; SPRITES `$2000–$22FF`; DATA
-`$2300–$255D`; charset `$2800–$2FFF`; BITMAP `$3680–$3F3F` (2240 bytes);
-BGDATA `$4000–$6AAD` (eight 960-byte ocean phase bitmaps, per-phase ocean
-screen/colour attribute tables, band attributes, light tables; BGDATA
-window `$4000–$6FFF`, including the standard/upgraded level-20 lab blocks,
-upgraded attributes and four-cell light tables); ZEROPAGE `$0002–$0089`.
+Implemented layout (2026-12-23): CODE `$0801–$1F4C`; SPRITES `$2000–$22FF`;
+DATA `$2300–$258B`; charset `$2800–$2FFF`; BITMAP `$3680–$3F3F` (2240 bytes:
+standard static block + ocean phase 0); BGDATA `$4000–$6B5D` (standard and
+upgraded full 4-row static blocks with attrs, shared ocean screen attrs, 8
+ocean colour tables, 7 further ocean phase bitmaps, light tables; BGDATA
+window `$4000–$6FFF`); ZEROPAGE `$0002–$0089`.
 
-**Level-20 lab upgrade:** from level 20 onward the lab cell block (band rows
-0–3, cols 30–38) is swapped for a futuristic white concave A-frame base
-(spire-topped apex flaring to a wide base, swept roof cap, tall black-outlined
-arched portal window with a light-blue glint, cyan skylight and side glass,
-white/dark-grey mast tower with beacon). `draw_background` copies the chosen
-lab bitmap block from BGDATA (4 rows × 72 bytes) and, when upgraded, its
-attribute block (4 rows × 9 bytes), then `apply_light_colors` animates three
-window cells plus the beacon (four light cells) instead of two plus beacon.
-Both standard and upgraded lab blocks are retained so a new game restores the
-standard lab.
+**Level-20 lab upgrade:** from level 20 onward the static rows 18–21 block is
+swapped for the upgraded dithered scene from
+`proposed_evolved_background.jpeg` (futuristic white concave A-frame base with
+spire-topped apex, swept roof cap, tall black-outlined arched portal window
+with a light-blue glint, cyan skylight and side glass, white/dark-grey mast
+tower with beacon). `draw_lab` copies the chosen full 4-row static bitmap
+block (1280 bytes) and its screen/colour attribute blocks (160 bytes each),
+then `apply_light_colors` animates three window cells plus the beacon (four
+light cells) instead of two plus beacon. Both standard and upgraded static
+blocks are retained so a new game restores the standard scene.
 
 ### Raster split / IRQ
 

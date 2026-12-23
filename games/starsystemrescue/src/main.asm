@@ -332,7 +332,7 @@ state_update:
 state_table:
     .word title_update, play_update, landing_update
     .word levelcomplete_update, death_update, gameover_update
-    .word intro_update
+    .word intro_update, disembark_update
 .popseg
 
 intro_update:

@@ -9,6 +9,8 @@ C64DevKit is a spec-driven development framework for the Commodore 64. Users def
 
 For preparing programs for THEC64/THEVIC20 hardware (filename flags, CJM files, REU, joystick remapping), see the separate **thec64** skill (`skills/thec64/SKILL.md`) and the tools `c64devk flags` / `c64devk cjm`.
 
+For auditing gameplay fairness and balance — farming/point-farming loopholes, impossible or unfair levels, difficulty curves, scoring/lives/fuel economies, softlocks and spec-vs-implementation mismatches — see the separate **game-balance** skill (`skills/game-balance/SKILL.md`).
+
 ## Installation
 
 ```bash

@@ -6,14 +6,15 @@ SKILL_DIR="$HOME/.config/opencode/skills"
 FRAMEWORK_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 install_skill() {
-    local name="$1"
+    local name="$1" source="$2"
     mkdir -p "$SKILL_DIR/$name"
-    ln -sf "$FRAMEWORK_DIR/skills/$name/SKILL.md" "$SKILL_DIR/$name/SKILL.md"
+    ln -sf "$FRAMEWORK_DIR/$source" "$SKILL_DIR/$name/SKILL.md"
     echo "Installed $name skill to $SKILL_DIR/$name/SKILL.md"
 }
 
-install_skill c64devk
-install_skill thec64
+install_skill c64devk skills/SKILL.md
+install_skill thec64 skills/thec64/SKILL.md
+install_skill game-balance skills/game-balance/SKILL.md
 
 echo "Framework at: $FRAMEWORK_DIR"
 echo ""

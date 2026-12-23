@@ -68,7 +68,7 @@ Before he flew the Sentinel Quantum Wren 144, Guzmán was a junior pilot out of 
 
 ## 3. Game States & Flow
 
-State machine: `INTRO → TITLE → PLAY → LANDING → LEVEL_COMPLETE → PLAY`, plus `DEATH` and `GAME_OVER`.
+State machine: `INTRO → TITLE → PLAY → LANDING → LEVEL_COMPLETE → PLAY` (with `DISEMBARK` between `LANDING` and `LEVEL_COMPLETE` on a full-cargo landing), plus `DEATH` and `GAME_OVER`.
 
 | State | Behavior |
 |---|---|
@@ -76,6 +76,7 @@ State machine: `INTRO → TITLE → PLAY → LANDING → LEVEL_COMPLETE → PLAY
 | `TITLE` | Show "STAR SYSTEM RESCUE", "PRESS FIRE", high score. Fire starts game. |
 | `PLAY` | Main loop. All gameplay. |
 | `LANDING` | 25-frame (~0.5 s) animation: ship flashes, fuel refills. Player control locked. |
+| `DISEMBARK` | Full-cargo only: 24-frame (~0.5 s) sequence; six crew leave the cargo HUD one at a time (4 frames each), each awarding `rescue_points` and one ascending chime note. After the sixth, the landing bonus is applied and the completed-landing banner is drawn. Player control locked. |
 | `LEVEL_COMPLETE` | 50-frame (~1 s) "LANDING n" flash showing the landing just completed, then reset field and return to `PLAY`. |
 | `DEATH` | Explosion, 75-frame (~1.5 s) pause, then respawn or `GAME_OVER`. |
 | `GAME_OVER` | Show final score, "PRESS FIRE" to return to `TITLE`. |
@@ -132,13 +133,13 @@ Standard 40×25 character screen, 320×200 pixels, VIC bank 0.
 - **Fuel bar:** 20 characters, each = 5 fuel units (100 total), in two colour sections: the leftmost **4 cells (0–20 fuel) are red** (low-fuel warning zone) and the remaining **16 cells are green**. Flashes when ≤ 20.
 - **Cargo bar:** 6 pod icons, filled as pods are collected. When cargo is full (6 pods), the bar turns **yellow** to make the full state obvious.
 
-**Earth — La Guaira coast backdrop (MUST):** screen rows 18–24 (pixel rows 144–199, 160×56 fat pixels) use VIC-II multicolor bitmap mode to depict the home port of La Guaira from the ocean side:
+**Earth — La Guaira coast backdrop (MUST):** screen rows 18–24 (pixel rows 144–199, 160×56 fat pixels) use VIC-II multicolor bitmap mode to depict the home port of La Guaira from the ocean side. The look is quantised with ordered dithering from the dithered reference mockups `reference/proposed_basic_background.jpeg` (standard base) and `reference/proposed_evolved_background.jpeg` (level-20 base) at 160×56 fat-pixel resolution, respecting the black global background and at most three extra palette colours per 8×8 cell:
 
 - **Mount Ávila:** shallow twin-peak ridge spanning the whole width; left peak carries a small tower/antenna, right peak rises behind the lab.
 - **Modernist research lab on the right:** white/light-grey structural frame, dark purple-blue walls, cyan/light-blue glass, a glowing yellow arched window, and a mast with a blinking beacon.
-- **Level-20 lab upgrade (base enhancement):** from level 20 onward the lab is replaced by a grander, futuristic white concave A-frame: a slender spire-topped apex flaring outward to a wide base, a swept overhanging roof cap with dark underside, a tall black-outlined arched portal window at the base with a cool light-blue glint (three animated light cells), an upper cyan skylight slit, dark-framed cyan side glass, and a white/dark-grey mast tower with beacon. The ridge, ocean and platform are unchanged; the lab reverts to the standard design on a new game.
+- **Level-20 lab upgrade (base enhancement):** from level 20 onward the static rows 18–21 block (ridge and lab) is replaced by the upgraded dithered base from `proposed_evolved_background.jpeg`: a grander, futuristic white concave A-frame with a slender spire-topped apex flaring outward to a wide base, a swept overhanging roof cap with dark underside, a tall black-outlined arched portal window at the base with a cool light-blue glint (three animated light cells), an upper cyan skylight slit, dark-framed cyan side glass, and a white/dark-grey mast tower with beacon. The ocean and platform rows are unchanged; the standard scene returns on a new game. The upgrade refreshes on the valid landing that advances internal `level` to 20 (HUD `LANDING 19`), including partial and zero-cargo landings, without waiting for a full-cargo field reset.
 - **Landing platform:** a wide pier-less platform extending left from the lab at the waterline; its light-grey deck spans pixel columns **144–247**, and its deck top sits at pixel row **176** (top of row 22), where the rescue ship's bottom edge rests at Y=155. The vertical landing line remains pixel row 176, but a landing only succeeds when the ship is horizontally over the platform (see §7).
-- **Animated ocean (rows 22–24):** 8-phase shoreline swash cycle: waves wash in onto the land over phases 0–3 and recede over phases 4–7, moving a lacy white foam edge up and down the wavy coastline (blue land, dark-grey wet shore band that grows during recede, foam remnants left on wet shore) like surf running up and down a beach. The platform/lab foundation are set back above the high-water line with a clear land margin; the ocean top edge is wavy and never a straight horizontal cut. Shore cells swap their accent colour per cell/phase (white foam during active swash, light blue in calm/receded phases); deep water stays black/blue/cyan/light-blue with rolling swells and sparse horizontal ripple dashes. The lab beacon blinks and the arch window pulses on the same 4-frame phase tick (8-phase cycle).
+- **Animated ocean (rows 22–24):** derived from the dithered mockup ocean texture (black/blue/cyan/light-blue deep water, dark-grey/blue/white shore) as an 8-phase animation: deep swells are displaced by a phase-shifted travelling wave and the top ocean row combines the static platform with an animated swash and the 8-phase shoreline palette swap (waves wash in over phases 0–3 and recede over phases 4–7; shore cells swap their accent colour per cell/phase between white foam during active swash and light blue in calm/receded phases; the platform/lab foundation stay clear above the high-water line). The lab beacon blinks and the arch window pulses on the same 4-frame phase tick (8-phase cycle).
 - **Sky:** solid black, with the status-quo starfield/moon kept on the text-mode sky in rows 0–17.
 
 Rows 0–17 remain standard text mode with the HUD, title/intro/game-over strings and starfield. A raster split switches both BMM (`$D011` bit 5) and MCM (`$D016` bit 4) on for raster lines 195–250 and restores standard text mode on line 251; the split is driven by a custom raster IRQ so long redraws cannot desync it. The landing line is pixel row 176, i.e. the top edge of character row 22. Landing returns the Icterus-class rescue ship and its rescued pods to La Guaira.
@@ -226,15 +227,15 @@ Art **MUST** be distinguishable at 1× scale on a CRT-style display. Ships face 
 | Condition | Result |
 |---|---|
 | Outside platform X range (`p_x` < 141 or > 227) | **Missed approach:** lose 1 life (death/respawn). No landing, no fuel refill, no cargo or landing change. |
-| On platform, cargo **6** | **Full rescue landing.** Award `rescue_points × 6` plus `landing_bonus`. Refill fuel. `level++`. Completion banner shows the landing number just completed. Reset field. |
-| On platform, cargo **1–5** | Lose 1 cargo. Refill fuel. **No** landing advance, **no** bonus. |
-| On platform, cargo **0** | Lose 1 life. Refill fuel. Landing does not advance. |
+| On platform, cargo **6** | **Full rescue landing.** Disembark sequence removes the six crew from the cargo HUD one by one; each awards `rescue_points` (at the pre-increment stage) and plays one note of an ascending six-note chime. After the sixth, award `landing_bonus` (`fuel_remaining × 10`). Refill fuel. `level++`. Completion banner shows the landing number just completed. Reset field. |
+| On platform, cargo **1–5** | Lose 1 cargo. Refill fuel. **No** score or bonus. `level++` (every valid landing advances difficulty). Return to play. |
+| On platform, cargo **0** | Lose 1 life. Refill fuel. `level++` (landing still advances difficulty). Death/respawn. |
 
 **Fuel:**
 - 100 units, decrement 1 every **12 frames** (≈ 24 s total at 50 Hz).
 - At 0 → ship explodes, lose a life.
 - Warning alarm every 50 frames while fuel ≤ 20.
-- Fuel refills instantly to 100 on any landing.
+- Fuel refills instantly to 100 on any valid landing.
 
 ---
 
@@ -265,7 +266,7 @@ Art **MUST** be distinguishable at 1× scale on a CRT-style display. Ships face 
 
 ## 9. Difficulty Progression
 
-Internal difficulty `level` starts at 1; the player-facing `LANDING` counter starts at `00` and displays `level − 1`. All speeds are 8.8 fixed point.
+Internal difficulty `level` starts at 1; the player-facing `LANDING` counter starts at `00` and displays `level − 1`. The internal level advances by one on **every valid platform landing** (6, 1–5, or 0 cargo); missed approaches do not advance it. All speeds are 8.8 fixed point.
 
 ```
 fighter_speed = min($00C0 + $0020 × (level − 1), $0300)
@@ -306,8 +307,8 @@ Landing counter displays capped at 99 (display = internal `level − 1`); intern
 ```
 fighter_points = min(20 + 10 × (level − 1), 90)
 patrol_points  = 200
-rescue_points  = min(50 + 50 × (level − 1), 1000)   // per pod, awarded only on full-cargo landing
-landing_bonus  = fuel_remaining × 10                 // only on full-cargo landing
+rescue_points  = min(50 + 50 × (level − 1), 1000)   // per pod, awarded one by one during full-cargo disembark (pre-increment level)
+landing_bonus  = fuel_remaining × 10                 // added after all six pods disembark on a full-cargo landing
 ```
 
 - Start with **3 lives**; display cap 5; hard cap 5.
@@ -318,7 +319,7 @@ landing_bonus  = fuel_remaining × 10                 // only on full-cargo land
 
 ## 11. Sound (SID, `$D400`)
 
-Voice 1 = player shot, pickup, cargo-full cue, UI, landing. Voice 2 = explosions, enemy shot, fuel warning. **MUST** implement all eight effects. Music is **not** required; a short title jingle is **MAY**.
+Voice 1 = player shot, pickup, cargo-full cue, disembark chime, UI, landing. Voice 2 = explosions, enemy shot, fuel warning. **MUST** implement all nine effects. Music is **not** required; a short title jingle is **MAY**.
 
 | Event | Effect | Voice |
 |---|---|---|
@@ -327,6 +328,7 @@ Voice 1 = player shot, pickup, cargo-full cue, UI, landing. Voice 2 = explosions
 | Pod pickup | Rising two-tone blip (~6 frames) | 1 |
 | Cargo full (6 pods) | Three-note high rising alert replacing the pickup blip (~18 frames) | 1 |
 | Landing | 3-note ascending arpeggio (~25 frames) | 1 |
+| Full-cargo disembark | Ascending six-note ring chime, one note per crew removed (C6–E6–G6–C7–E7–G7, 4 frames per note / ~24 frames total) | 1 |
 | Fuel warning | Urgent two-tone klaxon alternating 1200/800 Hz (~16 frames) every 50 frames while fuel ≤ 20 | 2 |
 | Death | Descending sweep (~30 frames) | 2 |
 | Game over | 4-note descending phrase (~60 frames) | 1 |
@@ -338,13 +340,13 @@ All sound updates **MUST** be non-blocking and driven from the frame loop.
 ## 12. Memory Map & Technical Constraints
 
 ```
-$0801–$1DFF   Code + data (entry at $0801, SYS 2061; code extends into $1000–$1FFF)
+$0801–$1FAB   Code (entry at $0801, SYS 2061; extends into $1000–$1FFF)
 $2000–$22FF   Sprite data (8 slot × 64 bytes + formation frames $88–$8A + fighter frame 3 $8B)
-$2300–$255D   Read-only data tables (strings, starfield, glyph patch, sound)
+$2300–$258B   Read-only data tables (strings, starfield, glyph patch, sound)
 $2800–$2FFF   Custom charset (2 KB, copied from ROM at init)
 $3000–$367F   Free
-$3680–$3F3F   Multicolor bitmap band data, rows 18–24 (2240 bytes, cell-major)
-$4000–$6AAD   Background source tables (8 ocean phases, per-phase ocean attrs, band attrs, light tables, standard/upgraded lab bitmap blocks, upgraded lab attrs and light tables)
+$3680–$3F3F   Multicolor bitmap band data: static standard rows 18–21 (1280 bytes) + ocean phase 0 rows 22–24 (960 bytes), cell-major (2240 bytes total)
+$4000–$6B5D   Background source tables (standard/upgraded full 4-row static bitmap+attribute blocks, shared ocean screen attrs, 8 ocean colour-attribute tables, 7 further ocean phase bitmaps, light tables)
 $0400–$07E7   Screen RAM (40×25; rows 18–24 hold multicolor attribute bytes)
 $07F8–$07FF   Sprite pointers ($80–$87; fighter slots may hold $88–$8B)
 $D800–$DBE7   Color RAM (rows 18–24 hold multicolor colour attributes)
@@ -407,7 +409,7 @@ starsystemrescue/
     │   └── splash.inc    # generated multicolor splash bitmap/screen/colour
     └── zeropage.inc      # ZP variable definitions
 ```
-`tools/generate_background.py` generates `src/data/background.inc` and `reference/avila_lab_band_final_preview.png`. `tools/generate_splash.py` generates `src/data/splash.inc` from `reference/CoverArt.jpeg` and the final splash previews.
+`tools/generate_background.py` quantises `reference/proposed_basic_background.jpeg` and `reference/proposed_evolved_background.jpeg` into `src/data/background.inc` (standard/upgraded static blocks + 8-phase ocean) and the band previews `reference/avila_lab_band_final_preview.png`, `reference/avila_lab_band_level20_prototype.png` and `reference/avila_lab_level20_prototype.png`. `tools/generate_splash.py` generates `src/data/splash.inc` from `reference/CoverArt.jpeg` and the final splash previews.
 
 **Deliverables:** working `.prg`, `build/splash.prg`, `build/starsystemrescue.d64`, `Makefile`, `README.md`, `TESTING.md`.
 
@@ -420,19 +422,19 @@ starsystemrescue/
 3. Fire shoots one projectile; it kills a fighter and awards the correct points for the current level.
 4. Pods spawn, drift, bounce, are collected, and increment the cargo HUD; the cargo bar turns yellow when full.
 5. Fuel depletes visibly on a two-colour bar (left 4 cells red, right 16 cells green); reaching 0 kills the player; the warning alarm fires at ≤ 20.
-6. Landing with 6 cargo completes the landing, awards `rescue_points × 6 + landing_bonus`, refills fuel, shows the completed landing number in the banner, and advances the landing counter.
-7. Landing with 1–5 cargo loses 1 cargo and refills fuel but does not advance the landing counter or award points.
-8. Landing with 0 cargo costs a life and refills fuel.
+6. Landing with 6 cargo enters the disembark sequence: six crew leave the cargo HUD one by one, each awarding `rescue_points` and one ascending chime note; then `landing_bonus` is applied, fuel refills, the banner shows the completed landing number, and the landing counter advances.
+7. Landing with 1–5 cargo loses 1 cargo, refills fuel, awards no points, and advances the landing counter/difficulty.
+8. Landing with 0 cargo costs a life, refills fuel, and advances the landing counter/difficulty.
 9. The patrol ship appears only on even levels and only once cargo reaches 6.
 10. Fighter speed, max fighters, patrol presence, and point values match the §9 table at levels 1, 2, 4, 8, 19, 20, and 21.
 11. An extra life is awarded at 25,000 points, and again at 50,000, 75,000, etc.
 12. `GAME_OVER` at 0 lives; fire returns to title; high score persists until reset.
 13. Runs at a stable 50 Hz with no visible flicker; all 8 sprites remain within budget on every frame.
-14. All eight sound effects fire on their events and are non-blocking, including the cargo-full cue when the sixth pod is collected.
+14. All nine sound effects fire on their events and are non-blocking, including the cargo-full cue when the sixth pod is collected and the six-note disembark chime during a full-cargo landing.
 15. `make` produces `build/starsystemrescue.prg`, `build/splash.prg` and `build/starsystemrescue.d64` cleanly; `README.md` documents controls and build; `TESTING.md` maps each criterion above to its verification method.
 16. At boot, the story intro is shown before the title screen with the rookie-pilot Guzmán / La Guaira caption; it waits indefinitely for fire and then advances to `TITLE`.
 17. From level 10 through 21, fighter spawns have a 1-in-4 chance to be double-fighter formations with two collision boxes; destroying a formation awards `2 × fighter_points`; from level 15 onward formations fire downward shots using the shared enemy-shot slot, only when directly above the player (X within ±10 px and enemy Y above player Y).
-18. Rows 18–24 display the multicolor bitmap La Guaira coast backdrop (Mount Ávila twin peaks + tower, modernist research lab with animated arch window and blinking mast beacon, pier-less landing platform with deck at pixel 176, a wavy coastline/land strip keeping the platform/lab clear of the shoreline, and an 8-phase swash animation washing lacy foam in and out over a wet shore band with per-phase shore palette swapping) via a glitch-free raster IRQ split; rows 0–17/HUD, landing line, collisions and gameplay remain unchanged.
+18. Rows 18–24 display the dithered multicolor bitmap La Guaira coast backdrop quantised from `proposed_basic_background.jpeg` (Mount Ávila twin peaks + tower, modernist research lab with animated arch window and blinking mast beacon, pier-less landing platform with deck at pixel 176, dithered shore/ocean), with an 8-phase animated ocean derived from the dithered mockup texture (travelling deep swells, animated shore swash, per-phase shore accent palette swapping) via a glitch-free raster IRQ split; rows 0–17/HUD, landing line, collisions and gameplay remain unchanged.
 19. The patrol ship and double-fighter formations aim their downward fire at the player: they fire only when directly above the player (horizontally aligned within ±10 px and above the player's Y), and hold a zero cooldown until they can fire.
 20. The ship can only land on the platform deck: landing succeeds when all of the ship's landing legs (sprite columns 3–20) are fully on the platform deck (left edge `p_x` within 141–227); attempting to land at the landing line outside that horizontal range loses a life without refilling fuel or completing a landing.
 21. Fighters use the 16×12 green demon-hybrid design and ping-pong three wing-flap frames (`$83` wings up, `$84` wings mid, `$8B` wings down, then back through `$84`) every 4 frames; double-fighter formations render two staggered 10×10 mini-fighters with opposite-phase wing flaps in three combined animation frames (`$88` left up/right down, `$89` both mid, `$8A` left down/right up, then back through `$89`), staggered 5 px vertically (left at Y offset 8, right at Y offset 3), and the 8-hardware-sprite budget is unchanged.
@@ -440,8 +442,10 @@ starsystemrescue/
 23. From level 22 onward, double-fighter formation spawns increase to 1-in-2; formations start with a 0 fire cooldown on spawn so they fire when crossing directly above the player rather than missing their pass due to an elapsed spawn cooldown.
 24. Fighter sprites 3–4 are green (`$05`) on levels 1–4 and switch to pink / light red (`$0A`) from level 5 onward, reverting to green on a new game (formations at level 15+ are yellow instead; see criterion 25).
 25. From level 15 onward (the level formations begin firing), double-fighter formations are drawn in yellow (`$07`) instead of pink, while single fighters remain pink; formation colour is set per spawned slot.
-26. From level 20 onward, the La Guaira lab is replaced by the upgraded futuristic white concave A-frame base (spire-topped apex flaring to a wide base, swept roof cap, tall arched portal with light-blue glint, cyan skylight and side glass, white/dark-grey mast tower); the standard lab returns on a new game. The ocean animation, beacon/window light animation (now including three upgraded window light cells), platform, HUD and gameplay are unchanged.
+26. From level 20 onward, the static rows 18–21 scene is replaced by the upgraded dithered base quantised from `proposed_evolved_background.jpeg` (futuristic white concave A-frame base with spire-topped apex, swept roof cap, tall arched portal with light-blue glint, cyan skylight and side glass, white/dark-grey mast tower); the standard scene returns on a new game. The upgrade refreshes immediately on any valid landing that reaches level 20 (HUD `LANDING 19`), including partial and zero-cargo landings. The ocean animation, beacon/window light animation (now including three upgraded window light cells), platform, HUD and gameplay are unchanged.
 27. `make` builds a boot splash PRG and a `.d64` containing `SPLASH` first and `STARSYSTEMRESCUE` second. Booting the disk shows the full-screen multicolor bitmap cover-art splash (title, cyber-demons, saucer ship, La Guaira coast) for 250 frames (~5 s) or until Fire/Space, then loads the game and enters the story intro; the standalone game `.prg` still boots directly to the intro.
+28. Every valid platform landing (6, 1–5, or 0 cargo) advances the landing/difficulty counter; missed approaches do not. Partial and zero-cargo landings still lose their cargo/life and refill fuel, but award no score.
+29. On a full-cargo landing, ship control stays locked through the ~24-frame disembark sequence: the cargo HUD icons disappear one by one, each adds `rescue_points` and plays one note of an ascending six-note chime, and the `fuel × 10` bonus is added only after the sixth crew leaves, before the completion banner and field reset.
 
 ---
 

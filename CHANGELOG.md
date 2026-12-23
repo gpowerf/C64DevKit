@@ -17,6 +17,153 @@ hashes link each entry back to the git record.
 
 ---
 
+## 2026-12-23 · framework: roadmap of high-value skill/tooling improvements
+
+- **What:** added a "High-value next improvements" roadmap section to
+  `README.md` covering the biggest missing skills/tooling relative to
+  agent-oriented game-dev toolkits: playtest/QA automation, art &
+  animation pipeline, SID audio/music authoring, level & encounter
+  design, supporting tooling (screenshot regression diffing, cycle
+  profiler, SID helpers, `.tap`/`.crt` builders) and secondary skills
+  (6502 optimisation, release packaging, GDD/spec authoring,
+  reverse-engineering/porting, advanced C64 effects, accessibility).
+- **Why:** the gap analysis should live in the repository roadmap so
+  future work is prioritised around the existing spec → build → VICE →
+  balance loop.
+- **Verification:** documentation-only change; roadmap renders in
+  `README.md` and no code/build artifacts changed.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-23 · framework: `game-balance` skill for gameplay fairness review
+
+- **What:** added `skills/game-balance/SKILL.md`, a reusable agent skill
+  for auditing C64DevKit games (YAML spec-driven and standalone):
+  builds the game model, checks farming/point-farming loopholes,
+  impossible/unfair levels, difficulty curves, scoring/lives/fuel
+  economies, softlocks, hardware/C64 arithmetic traps, and
+  spec-vs-implementation mismatches; provides VICE-monitor verification
+  steps, a severity rubric, and a required evidence-backed report
+  format. Updated `bin/install-skill` to install `game-balance` (and
+  fixed the `c64devk` skill symlink source to `skills/SKILL.md`), and
+  cross-referenced the new skill from `skills/SKILL.md` and `README.md`.
+- **Why:** requested a framework capability that surfaces gameplay
+  balance issues such as farming loopholes and impossible levels before
+  release.
+- **Verification:** installed via `bin/install-skill`; skill frontmatter
+  (`name`, `description`) matches the existing skill convention and the
+  new symlink resolves to the framework file.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-23 · starsystemrescue: dithered reference-based coast backdrop
+
+- **What:** replaced the procedurally authored background band with an
+  ordered-dithered quantisation of the two new look mockups
+  (`reference/proposed_basic_background.jpeg` standard and
+  `reference/proposed_evolved_background.jpeg` level-20) at 160×56 fat
+  pixels, keeping black background + at most three extra colours per cell.
+  `tools/generate_background.py` now quantises both static 4-row blocks
+  (ridge + lab bitmap and screen/colour attrs), derives an 8-phase animated
+  ocean from the mockup ocean texture (travelling deep swell displacement +
+  shore swash + the existing per-phase shore accent swap), and keeps the
+  beacon/arch-window light-cell animation (3 standard / 4 upgraded cells).
+  `src/background.asm` swaps the full static rows 18–21 block via `draw_lab`
+  (1280 bitmap + 160 screen + 160 colour bytes), shares the ocean screen
+  attributes across phases, aliases ocean phase 0 to `OCEAN_BITMAP` to drop
+  the duplicate 960-byte table, and uses compact 160-byte/1280-byte copy
+  routines. BGDATA now ends at `$6B5D`; `zeropage.inc` drops the old lab
+  sub-block constants. Updated `spec.md`, `README.md`, `TESTING.md`,
+  `FEATURES/multicolor-bitmap-background.md` and regenerated
+  `src/data/background.inc` + previews.
+- **Why:** the user supplied dithered basic/evolved backdrop mockups to give
+  the La Guaira coast a richer, smoother dithered look than the blocky
+  procedural art could achieve, while retaining ocean/light animation and
+  the level-20 base upgrade.
+- **Verification:** `make clean && make` clean (CODE ends `$1F4C`, BITMAP
+  2240 bytes `$3680–$3F3F`, BGDATA `$4000–$6B5D`, ZEROPAGE `$0002–$0089`).
+  Headless VICE monitor matched the runtime standard static bitmap, screen
+  and colour attrs rows 18–21, shared ocean screen attrs, active-phase ocean
+  colour/bitmap tables and light nibbles against the generated tables; a
+  temporary level-20-init build rendered the upgraded dithered scene with
+  all 1280/160/160 static bytes matching `up_static_*` and four upgraded
+  light nibbles (`2/7/7/7`). VICE window captures confirmed the standard and
+  upgraded dithered scenes and platform deck at pixel 176. Regenerated
+  previews match the mockups.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-22 · starsystemrescue: base upgrade refreshes on any landing
+
+- **What:** factored the la Guaira lab copy/attribute/light refresh into
+  `draw_lab` and called it both from `draw_background` (full screen setup)
+  and from `advance_landing_stage` when a valid landing advances internal
+  `level` to 20. The upgraded lab now appears immediately on partial and
+  zero-cargo landings that cross the threshold, without waiting for a
+  full-cargo field reset. Documented that `level >= 20` corresponds to HUD
+  `LANDING 19` (the 19th valid landing). Updated `src/background.asm`,
+  `src/rescue.asm`, `spec.md`, `README.md` and `TESTING.md`.
+- **Why:** a player who advanced via partial landings reached `LANDING 23`
+  with the standard lab still showing, because the lab was only redrawn by
+  `draw_background` during a full-cargo field reset.
+- **Verification:** headless VICE monitor with `level=19`, `cargo=3`,
+  `fuel=60`: a valid partial landing returned to `PLAY` with `level=20`,
+  `base_upgraded=1` and the upgraded lab drawn immediately; build clean
+  (`CODE` ends `$1FAB`).
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-22 · starsystemrescue: full-cargo disembark points and chime (Feature C)
+
+- **What:** added a `DISEMBARK` state between `LANDING` and `LEVEL_COMPLETE`
+  for full-cargo landings. Six crew leave the cargo HUD one at a time
+  (4 frames each, 24 frames total); each removal awards `rescue_points`
+  using the pre-increment level and plays the next note of a new ascending
+  six-note chime (`sfx_chime_tbl`, C6–E6–G6–C7–E7–G7 pulse) on voice 1.
+  After the sixth removal the `land_fuel × 10` landing bonus is added, the
+  completed-landing banner is drawn, the landing counter advances, and the
+  field resets. Player input stays locked throughout. Updated
+  `src/rescue.asm`, `src/sound.asm`, `src/zeropage.inc`, `src/main.asm`,
+  `spec.md`, `README.md` and `TESTING.md`.
+- **Why:** the full-cargo payout previously jumped straight to the total;
+  the requested presentation makes the per-human rescue reward visible and
+  audible before the landing bonus.
+- **Verification:** headless VICE monitor on a full-cargo landing at level 1
+  (cargo=6, fuel=60): cargo decreased 6→0 and score increased 50 per 4-frame
+  tick (50→250) with SID voice-1 notes C6/E6/G6/C7/E7/G7 (`ctrl=$41`,
+  frequencies `$9C/$45`, `$B4/$57`, `$4C/$68`, `$38/$8B`, `$68/$AF`,
+  `$98/$D0`); on the sixth removal the 600-point bonus brought the total to
+  900, state became `LEVEL_COMPLETE` (timer=50), level=2, banner showed
+  `LANDING 00`, HUD `LANDING 01`, and sprites were disabled. Build clean.
+- **Commits:** (this change set)
+
+---
+
+## 2026-12-22 · starsystemrescue: every valid landing raises difficulty (Feature B)
+
+- **What:** every valid platform landing now advances the landing/difficulty
+  stage (`level++`, capped at 255, then `update_difficulty`): 1–5 cargo
+  loses one cargo, refills fuel, awards no score, and advances; 0 cargo
+  loses a life, refills fuel, and advances; missed approaches still do not
+  advance. Extracted `advance_landing_stage` and used it for partial,
+  zero-cargo and full-cargo landings. Updated `src/rescue.asm`, `spec.md`,
+  `README.md` and `TESTING.md`.
+- **Why:** partial landings previously refilled fuel with no difficulty
+  increase, allowing indefinite farming at landing 00/level 1; difficulty
+  must increase with every single landing.
+- **Verification:** headless VICE monitor: partial landing (cargo=3, fuel=40)
+  returned to PLAY with cargo=2, fuel=100, score unchanged, level=2 and
+  recomputed difficulty (`rescue_pts` 50→100, `pt_allowed` 0→1, `max_fx` 1→2,
+  `fx_speed` `$00C0`→`$00E0`, `fx_points` 20→30); zero-cargo landing
+  (cargo=0, fuel=30) entered DEATH with lives 3→2, fuel=100 and level=2.
+- **Commits:** (this change set)
+
+---
+
 ## 2026-12-22 · starsystemrescue: Landing HUD wording (Feature A)
 
 - **What:** renamed the player-facing progression label from `LV nn` to
